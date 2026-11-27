@@ -196,8 +196,8 @@ CREATE TABLE clin(                   -- v2：一人一时点一行；头 11 列�
                                     -- 与 period_source 分工：source 答「这个月有多准」，origin 答「这个月是哪件事的」
                                     -- 实例：EC 的 S 队列=surgery_date、A 队列=admission_date；BT/影像项目=exam_date
   -- ……项目变量列（由原表表头生成，逐列登记 dict；变量区小写缩写、按字母序）……
-  -- ……病理段（由病理原文拆分而来；原文与扫描件不入库，靠 src_id+src_row 回溯）……
-  -- ihc_<marker> / ihc_panel_raw 待病理拆列时 ALTER ADD 到表尾（marker 动态，不固定在此）
+  -- ——病理段（由病理原文拆分而来；原文与扫描件不入库，靠 src_id+src_row 回溯）——
+  -- ihc_<marker> 系列（marker 集合动态；EC 已落 12 marker 的 24 列 + 状态/面板 2 列，见 path_other 之后）
   path_kind      TEXT,   -- 病理类型：surgery | curettage | biopsy | consult | other
   path_on        DATE,   -- 病理报告日期
   path_histology TEXT,   -- 组织学类型（清洗后标准词）
@@ -213,6 +213,10 @@ CREATE TABLE clin(                   -- v2：一人一时点一行；头 11 列�
   path_figo      TEXT,   -- 病理 FIGO 分期（规范化后）
   path_dx        TEXT,   -- 诊断结论句（≤1000 字；超长截断留 qc）
   path_other     TEXT,   -- 残余病理要点（≤200 字）
+  -- —— 免疫组化（marker 集合随队列变化，**不写进 SCHEMA 必填列**：D70 只查缺列，写这里会让其它队列全报 MISSING_COL）——
+  -- 命名固定：ihc_<marker> 定性列 + ihc_<marker>_pct 百分比列，按队列 ALTER ADD 到表尾并逐列登记 dict。
+  -- 定性 4 档：0=阴性 1=弱 2=中 3=强 pos=有表达但分不清强度；_pct 为 0–100 整数。
+  -- 已落：EC（2026-11-27）12 marker = ER PR P53 Ki67 P16 CK7 VIM MLH1 MSH2 MSH6 PMS2 PTEN（24 列）+ ihc_p53_state + ihc_panel_raw。
   PRIMARY KEY (family_uid, period_month, unk_seq),
   CHECK (period_month='UNK' OR period_month GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]'),
   CHECK (period_source IN ('exact','approx','unknown')),
