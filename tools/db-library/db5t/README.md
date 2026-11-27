@@ -24,6 +24,7 @@
 | `fix_sha.py` | 刷新 `ref_project.sha256`（**必须在写完全部 meta 之后**跑） |
 | `migrate_id_v2.py` | `id` 12 列 → 24 列重建迁移（`ALTER` 改不了列序，只能建新表抄数据；缺省 dry-run，`--apply` 才写盘并先备份） |
 | `migrate_clin_v2.py` | `clin` 旧头 → v2 头（11 列头 + legacy 三元组 + 15 空 `path_*`）重建迁移；`group_v`/`subgroup` 同名变量并值进头列、`--clean` 才清违例库；缺省 dry-run，`--apply` 先备份 |
+| `migrate_ec_path.py` | EC 病理段拆列：`病理`/`诊刮`/`免疫组化` 文本 → `path_*` + 五列裁决拆列（`mi_deep_bin`/`hmi_path_3lvl`/`hmi_deep`/`curettage_done`/`size_path`）；`path_dx` 就地抹 PHI；缺省 dry-run，`--apply` 先备份 |
 | `gen_readme.py` | 生成 `<leaf>/目录说明.md`（幂等，由各 build 收尾调用） |
 | `schema-v1.md` | SCHEMA 的仓库权威副本；`mkschema.py` 默认从这里生成 `schema.sql`（不再读批次副本——`.Del` 下那份是历史快照，DDL 相同时只差注释） |
 | `schema.sql` | `schema-v1.md` 的机器可读产物（`@section family` / `@section project`），`newdb.py` 据此建库；**不要手改** |
