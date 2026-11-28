@@ -225,6 +225,7 @@ ROOT_CONFIG_FILES = (
     "requirements.txt",
     "environment.yml",
     "pyproject.toml",
+    "constraints-lab.txt",
     "paths.env.example",
 )
 # Retired lab path / env names that must not return in root public config.

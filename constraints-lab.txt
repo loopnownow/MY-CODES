@@ -1,0 +1,18 @@
+# Lab-machine pins (python 3.13.9 / anaconda3 base).
+# Preferred install:
+#   pip install -c constraints-lab.txt -e ".[test,imaging,office]"
+# Do not treat this file as the package dependency SSOT; ranges live in pyproject.toml.
+
+numpy==2.3.5
+pandas==2.3.3
+scikit-learn==1.7.2
+scipy==1.16.3
+matplotlib==3.10.6
+joblib==1.5.2
+seaborn==0.13.2
+PyWavelets==1.9.0
+scikit-image==0.25.2
+Pillow==12.0.0
+openpyxl==3.1.5
+python-docx==1.2.0
+pywin32==311; sys_platform == "win32"

@@ -41,7 +41,7 @@ redirect）。技能 fine-id `stats-analysis` 与别名 `{code_stats}` / `STATS_
 六个 optional 组里，`dev` + `swap-stats` + `swap-refs` + `partial` 是**测试必需**（缺了不是跳过，而是 collect / 调用时直接 `ImportError`）；
 
 ```powershell
-pip install -e ".[dev,swap-stats,swap-refs,partial]"    # 全量 pytest 的最小集合
+pip install -e ".[test]"    # 全量 pytest 的最小集合（等同 dev,swap-stats,swap-refs,partial）
 ```
 
 | 组 | 内容 | 谁需要它 |

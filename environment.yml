@@ -1,39 +1,12 @@
-# Conda env for MY-CODES (habitat + organized + common ops).
-# Mirrors requirements.txt with conda-forge-friendly names where possible.
+# Conda env for MY-CODES. Dependencies come from pyproject.toml (the SSOT).
 # Create: conda env create -f environment.yml
+# Exact lab pins (optional): pip install -c constraints-lab.txt -e ".[test,imaging,office]"
 name: mycodes
 channels:
   - conda-forge
   - defaults
 dependencies:
   - python>=3.10
-  # core scientific
-  - numpy
-  - pandas
-  - scikit-learn
-  - scipy
-  - matplotlib
-  - joblib
-  - seaborn
-  # - umap-learn  # optional; plot_individual.py
-  # imaging
-  - simpleitk
-  - pydicom
-  - pywavelets
-  - scikit-image
-  - pillow
-  - dicom2nifti
-  - pynrrd
-  # docs / office
-  - openpyxl
-  - python-docx
-  - pywin32  # Windows manuscript automation
-  # optional
-  # - selenium
   - pip
   - pip:
-      # Lab-local / not reliably on conda — install manually if needed:
-      # - pictologics  # local/lab wheel or path install for habitat radiomics
-      # - antspyx      # ANTsPy (import ants); or lab ANTsPy install
-      # - pyradiomics  # only if using organized/radiomics_ops.py (habitat uses pictologics)
-      # - umap-learn
+      - -e ".[test,imaging,office]"

@@ -40,6 +40,24 @@ dev = [
   "Pillow>=10.0",
   "httpx>=0.27",
 ]
+# imaging : 影像预处理 / habitat 流水线
+imaging = [
+  "SimpleITK>=2.3",
+  "pydicom>=2.4",
+  "scikit-image>=0.22",
+  "PyWavelets>=1.5",
+  "dicom2nifti>=2.4",
+  "pynrrd>=1.0",
+  "seaborn>=0.13",
+  "Pillow>=10.0",
+]
+# office : Word 自动化（pywin32 仅 Windows）
+office = [
+  'pywin32>=306; sys_platform == "win32"',
+  "python-docx>=1.0",
+]
+# test : 全量 pytest 的最小集合（等同 README 里的四个 extra）
+test = ["stats-analysis[dev,swap-stats,swap-refs,partial]"]
 
 [tool.pytest.ini_options]
 testpaths = ["modules/tests"]
@@ -52,6 +70,7 @@ build-backend = "setuptools.build_meta"
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["modules*"]
+exclude = ["modules.tests*"]
 
 [tool.ruff]
 line-length = 120
