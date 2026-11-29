@@ -62,6 +62,9 @@ test = ["stats-analysis[dev,swap-stats,swap-refs,partial]"]
 [tool.pytest.ini_options]
 testpaths = ["modules/tests"]
 pythonpath = ["."]
+markers = [
+  "needs_skills: requires a MY-SKILLS checkout (SKILLS_ROOT)",
+]
 
 [build-system]
 requires = ["setuptools>=68"]

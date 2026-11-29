@@ -10,13 +10,17 @@ import os
 import unittest
 from pathlib import Path
 
+import pytest
+
 REPO = Path(__file__).resolve().parents[2]
 SKILLS = Path(
     os.environ.get("SKILLS_ROOT") or os.environ.get("MY_SKILLS") or REPO.parent / "MY-SKILLS"
 ).resolve()
+pytestmark = pytest.mark.needs_skills
 if not (SKILLS / "00_orchestrator").is_dir():
-    raise SystemExit(
-        f"MY-SKILLS checkout not found at {SKILLS}; set SKILLS_ROOT (no silent fallback)"
+    pytest.skip(
+        f"MY-SKILLS checkout not found at {SKILLS}; set SKILLS_ROOT",
+        allow_module_level=True,
     )
 SCRIPT = REPO / "tools" / "orchestrator" / "style_lint.py"
 
