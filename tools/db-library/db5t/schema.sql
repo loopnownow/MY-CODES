@@ -1,7 +1,7 @@
 -- schema.sql — 由 schema-v1.md 反编译生成，不要手改。
 -- 生成器：tools/db-library/db5t/mkschema.py
 -- source: schema-v1.md
--- source_sha256: 49dfa50ec25a15c9778e73dde939fa3c511e8764be4e6233e2ac7dfedfc3d887
+-- source_sha256: fc88741f39a15683005b0501eb8a7399a451a3532ee8baaa80013f64802ecf17
 -- 用法：newdb.py 按 @section 标记切分，家族库段落已剔除 dict 表（契 3）。
 -- @section family
 PRAGMA journal_mode=WAL;
@@ -160,7 +160,7 @@ CREATE TABLE clin(                   -- v2：一人一时点一行；头 11 列�
   path_on        DATE,   -- 病理报告日期
   path_histology TEXT,   -- 组织学类型（清洗后标准词）
   path_grade     TEXT,   -- 病理分级（FIGO grade 1/2/3）
-  path_mi        TEXT,   -- 肌层浸润：0=无肌层浸润 | 1=浅肌层浸润 | 2=深肌层浸润
+  path_mi        TEXT,   -- 肌层浸润：none | less50 | more50
   path_mi_depth     INTEGER,-- 肌层浸润深度 mm（原文给出数值时）
   path_lvsi      TEXT,   -- 脉管癌栓：0 | 1 | unk
   path_csi       TEXT,   -- 宫颈间质受累：0 | 1 | unk

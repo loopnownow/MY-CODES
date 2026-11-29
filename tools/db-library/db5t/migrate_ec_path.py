@@ -5,7 +5,7 @@
 - 规则依据：MY-RULES `workspace-layout.md`「身份表与病理段」一节（`path_*` 列族 + 入表前清洗 7 条）。
   `path_*` 值域：kind=curettage/surgery/biopsy/review；on=ISO 日期；
   histology=endometrioid/serous/clear_cell/mucinous/carcinosarcoma/other；grade=1/2/3；
-  mi=0/1/2（0=无肌层浸润，1=浅肌层浸润，2=深肌层浸润）；mi_mm 毫米整数；lvsi/csi/eu=0/1；ln_pos/ln_total 枚数；lnm=0/1；
+  mi=none/less50/more50（0/无肌层浸润→none，1/浅肌层浸润→less50，2/深肌层浸润→more50）；mi_mm 毫米整数；lvsi/csi/eu=0/1；ln_pos/ln_total 枚数；lnm=0/1；
   figo=IA/IB/II/…；dx=TEXT≤1000（去姓名/号码/医师/日期）；other=TEXT≤200。
 - 默认 dry-run：clin 库以 `mode=ro` 打开，只在内存里算「将写入的行数 / 每类 qc 计数 /
   与既有编码列的不一致数」，一个字节都不落库。`--apply` 才写，写前 `shutil.copy2` 备份并校验
@@ -70,13 +70,15 @@ DOMAIN = {
     'path_histology': {'endometrioid', 'serous', 'clear_cell', 'mucinous',
                        'carcinosarcoma', 'other'},
     'path_grade': {'1', '2', '3'},
-    'path_mi': {'0', '1', '2'},
+    'path_mi': {'none', 'less50', 'more50'},
     'path_lvsi': {'0', '1'}, 'path_csi': {'0', '1'}, 'path_lnm': {'0', '1'},
     'path_eu': {'0', '1'},
     'mi_deep_bin': {0, 1}, 'hmi_path_3lvl': {0, 1, 2}, 'hmi_deep': {0, 1},
     'curettage_done': {0, 1},
 }
 FIGO = {'IA', 'IB', 'II', 'IIIA', 'IIIB', 'IIIC1', 'IIIC2', 'IVA', 'IVB'}
+# 源码 0/1/2（无/浅/深肌层浸润）→ path_mi；不另设 full/unk。
+PATH_MI = {'0': 'none', '1': 'less50', '2': 'more50'}
 
 # 诊刮文本能否补手术病理的空位（本库 诊刮 非空 740 行全部同时有 病理，没有「只有诊刮」的行）
 CURE_HIST_FALLBACK = True    # 组织学：同一肿瘤，诊刮可补（741 = 病理 529 + 诊刮补 212）
@@ -175,7 +177,7 @@ def parse_grade(t: str):
 
 
 def parse_mi3(t: str):
-    """肌层浸润三分类：0=无肌层浸润，1=浅肌层浸润（<1/2），2=深肌层浸润（≥1/2 或全层）。冲突返回 (None, True)。"""
+    """肌层浸润三分类：none（无肌层浸润），less50（浅肌层浸润，<1/2），more50（深肌层浸润，≥1/2 或全层）。冲突返回 (None, True)。"""
     vals = []
     for cl in clauses(t):
         if '肌层' not in cl and '浸润深度' not in cl:
@@ -188,7 +190,7 @@ def parse_mi3(t: str):
             vals.append(2)
     s = set(vals)
     if len(s) == 1:
-        return ('%d' % s.pop()), False
+        return PATH_MI['%d' % s.pop()], False
     return None, len(s) > 1
 
 
@@ -434,15 +436,15 @@ def compute_row(r, names, nums, phi_stats, gap_stats):
         bin1 = r['肌层1']
         bin_s = str(bin1).strip() if bin1 is not None else ''
         if m2s in ('1', '2'):
-            vals['path_mi'] = m2s
+            vals['path_mi'] = PATH_MI[m2s]
             gap_stats['src_code_path_mi'] += 1
         elif m2s == '0':
             gap_stats['m3_0'] += 1
             if mi_s == '0' and bin_s == '0':
-                vals['path_mi'] = '0'
+                vals['path_mi'] = PATH_MI['0']
                 gap_stats['m3_0_to_0'] += 1
             elif mi_s == '1' and bin_s == '0':
-                vals['path_mi'] = '1'
+                vals['path_mi'] = PATH_MI['1']
                 gap_stats['m3_0_to_1'] += 1
             elif mi_s == '1' and bin_s == '1':
                 gap_stats['m3_0_conflict'] += 1
@@ -459,7 +461,7 @@ def compute_row(r, names, nums, phi_stats, gap_stats):
 
     if mi3:
         coded = str(r['肌层2']).strip() if r['肌层2'] is not None else ''
-        if coded in ('0', '1', '2') and coded != mi3:
+        if coded in PATH_MI and PATH_MI[coded] != mi3:
             add('path_mi', 'PATH_CONFLICT', 'P2', 'open',
                 '文本=%s 与 肌层2=%s 不一致（保留文本值）' % (mi3, coded))
             gap_stats['conflict_mi'] += 1

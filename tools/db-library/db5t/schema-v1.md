@@ -202,7 +202,7 @@ CREATE TABLE clin(                   -- v2：一人一时点一行；头 11 列�
   path_on        DATE,   -- 病理报告日期
   path_histology TEXT,   -- 组织学类型（清洗后标准词）
   path_grade     TEXT,   -- 病理分级（FIGO grade 1/2/3）
-  path_mi        TEXT,   -- 肌层浸润：0=无肌层浸润 | 1=浅肌层浸润 | 2=深肌层浸润
+  path_mi        TEXT,   -- 肌层浸润：none | less50 | more50
   path_mi_depth     INTEGER,-- 肌层浸润深度 mm（原文给出数值时）
   path_lvsi      TEXT,   -- 脉管癌栓：0 | 1 | unk
   path_csi       TEXT,   -- 宫颈间质受累：0 | 1 | unk
