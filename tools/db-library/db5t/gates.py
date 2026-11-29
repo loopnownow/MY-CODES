@@ -2478,6 +2478,123 @@ def d99_enum_domain(*_a, **_k):
     return ['  · 本批 report-only，不判级（取值须落在 dict enum_values；id.sex 入库时归一为 M/F/U）'], 0
 
 
+
+# Official contract (MY-RULES db-schema.md): same table <= 5 workbook
+# shards. This is not a workbook-wide sheet cap.
+MAX_TABLE_SHARDS = 5
+_SHARD_SUFFIX = re.compile(r'(?:__|#|_|-|\s|\()(\d+)\)?$')
+_SKIP_SHARD_TABLES = {'meta', 'src', 'sqlite_sequence'}
+
+
+def _leaf_user_tables(db_path):
+    c = sqlite3.connect(f'file:{db_path}?mode=ro', uri=True)
+    try:
+        names = [r[0] for r in c.execute(
+            "select name from sqlite_master where type='table' and name not like 'sqlite_%'")]
+    finally:
+        c.close()
+    return {n for n in names if n not in _SKIP_SHARD_TABLES}
+
+
+def _sheet_target_table(sheet: str, tables: set) -> str | None:
+    """Map a workbook sheet name to the sub-db table it shards.
+
+    Exact table names win. A trailing shard index (`clin_2`, `clin#2`,
+    `clin (2)`) still counts toward that table, so renaming the index
+    form does not invent a new table. `analysis` is a workbook-only
+    ledger and is not a sub-db table.
+    """
+    if not sheet or sheet == 'analysis':
+        return None
+    if sheet in tables:
+        return sheet
+    m = _SHARD_SUFFIX.search(sheet)
+    if m:
+        base = sheet[:m.start()]
+        if base in tables:
+            return base
+        for t in tables:
+            if len(t) > 31 and base == t[:31]:
+                return t
+    for t in tables:
+        if len(t) > 31 and sheet == t[:31]:
+            return t
+    return None
+
+
+def _map_csv_shards(map_path: pathlib.Path) -> dict:
+    """(src_file, target_table) -> set of src_sheet from official map.csv."""
+    found: dict = {}
+    with map_path.open(encoding='utf-8-sig', newline='') as fh:
+        rows = csv.DictReader(fh)
+        for row in rows:
+            table = (row.get('target_table') or '').strip()
+            sheet = (row.get('src_sheet') or '').strip()
+            src = (row.get('src_file') or '').strip()
+            if not table or not sheet or table == 'analysis':
+                continue
+            found.setdefault((src, table), set()).add(sheet)
+    return found
+
+
+def _xlsx_shards(xlsx_path: pathlib.Path, tables: set) -> dict:
+    """table -> set of sheet names, using the official sheet-to-table map."""
+    from openpyxl import load_workbook
+    wb = load_workbook(xlsx_path, read_only=True, data_only=True)
+    try:
+        names = list(wb.sheetnames)
+    finally:
+        wb.close()
+    found: dict = {}
+    for sheet in names:
+        table = _sheet_target_table(sheet, tables)
+        if not table:
+            continue
+        found.setdefault(table, set()).add(sheet)
+    return found
+
+
+def d100_table_shards(projs):
+    """D100: at most MAX_TABLE_SHARDS workbook sheets per target table.
+
+    Counts from map.csv (authoritative target_table, so a renamed sheet
+    still counts) and from the current source workbook (sheet names
+    mapped back to tables). A leaf with many sheets is fine when each
+    table has at most five shards.
+    """
+    out = []
+    n_bad = 0
+    for slug, db in projs:
+        dbp = pathlib.Path(db)
+        if not dbp.exists():
+            continue
+        leaf = dbp.parent
+        tables = _leaf_user_tables(dbp)
+        per_table: dict = {}
+        mapcsv = leaf / 'map.csv'
+        if mapcsv.exists():
+            for (_src, table), sheets in _map_csv_shards(mapcsv).items():
+                per_table.setdefault(table, set()).update(sheets)
+        xlsx = leaf / f'{slug}.xlsx'
+        if xlsx.exists():
+            try:
+                for table, sheets in _xlsx_shards(xlsx, tables).items():
+                    per_table.setdefault(table, set()).update(sheets)
+            except Exception as e:
+                out.append(f'  · {slug} 现行源工作簿无法读取：{e}')
+        for table, sheets in sorted(per_table.items()):
+            if len(sheets) > MAX_TABLE_SHARDS:
+                n_bad += 1
+                listed = ', '.join(sorted(sheets))
+                out.append(
+                    f'  !! P1 {slug} 表 {table} 有 {len(sheets)} 个工作单'
+                    f'（分片上限 {MAX_TABLE_SHARDS}）：{listed}'
+                )
+    if n_bad == 0 and not out:
+        out.append('  · 无同表分片超限')
+    return out, n_bad
+
+
 def main():
     if not FAM_DB.exists():
         # 家族库不在 = 桶名没切或库没搬。直接说清楚，别让 sqlite 抛 traceback 掩盖原因。
@@ -2720,6 +2837,11 @@ def main():
     _l99, _n99 = d99_enum_domain()
     out.append('\n== D99 枚举值域（report-only，不判级）')
     out.extend(_l99)
+    _l100, _n100 = d100_table_shards(PROJ)
+    out.append(f'\n== D100 同表工作单分片（同一张表最多 {MAX_TABLE_SHARDS} 单；整簿不设上限）：{_n100} 项')
+    out.extend(_l100)
+    if _n100:
+        all_rows.append((f'family:{FAM}', 'src', 'D100', _n100))
     # 只报数：零引用行可能是「数据只在 excluded_sheets 里」的正常留痕，判级交人工定性。
     d63, b63 = d63_uid_segments()
     out.append(f'\n== D63 三段 uid 映射（0 human / 8 animal / 9 占位）：{b63} 条')
