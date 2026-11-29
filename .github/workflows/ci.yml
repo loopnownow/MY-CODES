@@ -14,7 +14,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       # modules/tests/test_style_lint_dash.py reads the MY-SKILLS checkout at
       # <repo parent>/MY-SKILLS (no silent fallback). On Actions the repo parent
       # is RUNNER_WORKSPACE, so clone it as a sibling; cloning inside the tree
@@ -23,7 +23,7 @@ jobs:
       - name: checkout MY-SKILLS sibling
         run: git clone --depth 1 https://github.com/loopnownow/MY-SKILLS.git "$env:RUNNER_WORKSPACE\MY-SKILLS"
         continue-on-error: true
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
