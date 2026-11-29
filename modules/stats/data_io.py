@@ -29,6 +29,16 @@ CLIN_VAR_TYPES: Dict[str, str] = {}
 CLIN_ORDINAL_TOKEN_COLS: set[str] = set()
 
 
+def _rng(seed: int) -> np.random.Generator:
+    """Per-call numpy Generator derived from the run seed.
+
+    Does not touch the process-global numpy random state, so two
+    independent splits that share a seed do not consume each other.
+    """
+    return np.random.default_rng(int(seed))
+
+
+
 @dataclass
 class DataLayer:
     """单个数据层（all / train / test）的容器。"""
@@ -2509,7 +2519,7 @@ def _split_index_list(ids, ratio: float, seed: int) -> tuple[list[int], list[int
     """与 _split_hc_frame 同一套比例和随机序列，只切行号。"""
     ids = np.asarray(list(ids), dtype=int)
     n = len(ids)
-    rng = np.random.RandomState(int(seed))
+    rng = _rng(seed)
     order = rng.permutation(n) if n else np.array([], dtype=int)
     n_train = int(np.floor(n * float(ratio)))
     return ids[order[:n_train]].tolist(), ids[order[n_train:]].tolist()
@@ -2542,10 +2552,10 @@ def _baseline_split_ids(
 def _split_hc_frame(frame: pd.DataFrame, ratio: float, seed: int):
     """HC 描述列用同一 seed 和比例拆开。
 
-    新开一个 RandomState，不消耗建模拆分已经用过的随机序列。
+    新开一个 Generator，不消耗建模拆分已经用过的随机序列。
     """
     n = len(frame)
-    rng = np.random.RandomState(int(seed))
+    rng = _rng(seed)
     order = rng.permutation(n) if n else np.array([], dtype=int)
     n_train = int(np.floor(n * float(ratio)))
     train = frame.iloc[np.sort(order[:n_train])].reset_index(drop=True)
@@ -2780,7 +2790,7 @@ def load_data(file: Optional[str] = None, ratio: Optional[float] = None,
 
             keys_1 = [k for k, yv in key_to_y.items() if yv == 1]
             keys_0 = [k for k, yv in key_to_y.items() if yv == 0]
-            rng = np.random.RandomState(seed)
+            rng = _rng(seed)
             n_train_1 = int(np.floor(len(keys_1) * ratio))
             n_train_0 = int(np.floor(len(keys_0) * ratio))
             train_keys = set(
