@@ -32,10 +32,11 @@ import sqlite3
 import sys
 from collections import Counter
 from datetime import datetime
+import os
 from pathlib import Path
 
-DB_DEFAULT = r'D:\MyProjects\_DataBase\EC\_PHI\ECdb'
-WORK = Path(r'D:\MyProjects\.Del\_by-function\db5t-pilot-20261124\_work')
+DB_DEFAULT = os.environ.get('DB5T_EC_FAM') or r'D:\MyProjects\_DataBase\EC\_PHI\ECdb'
+WORK = Path(os.environ.get('DB5T_BATCH') or r'D:\MyProjects\.Del\_by-function\db5t-pilot-20261124') / '_work'
 REPORT_DEFAULT = WORK / 'ec_name_dryrun_out.txt'
 CSV_PREVIEW = WORK / 'EC_patient_map_draft.csv'
 # `_PHI\` 目录按规定只放 `<family>db` / `<family>db_6t` / 目录说明（S25），草案 CSV 无 PHI 原值，落 `_work\`。

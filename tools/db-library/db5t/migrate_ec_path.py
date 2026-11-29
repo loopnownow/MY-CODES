@@ -42,21 +42,21 @@ import collections
 import datetime as _dt
 import hashlib
 import json
-import os
 import re
 import shutil
 import sqlite3
 import sys
+import os
 from pathlib import Path
 
-DB_CLIN = Path(r'D:/MyProjects/_DataBase/EC/ybc_EC_clin/ybc_EC_clindb')
-DB_FAM = Path(r'D:/MyProjects/_DataBase/EC/_PHI/ECdb')
-DEF_BAK = Path(r'D:/MyProjects/.Del/_by-function/db5t-pilot-20261124/_bak')
+DB_CLIN = Path(os.environ.get('DB5T_EC_CLIN') or r'D:/MyProjects/_DataBase/EC/ybc_EC_clin/ybc_EC_clindb')
+DB_FAM = Path(os.environ.get('DB5T_EC_FAM') or r'D:/MyProjects/_DataBase/EC/_PHI/ECdb')
+DEF_BAK = Path(os.environ.get('DB5T_BATCH') or r'D:/MyProjects/.Del/_by-function/db5t-pilot-20261124') / '_bak'
 
 # ---------------------------------------------------------------- 列清单
 PATH_COLS = [
     ('path_kind', 'TEXT'), ('path_on', 'DATE'), ('path_histology', 'TEXT'),
-    ('path_grade', 'TEXT'), ('path_mi', 'TEXT'), ('path_mi_mm', 'INTEGER'),
+    ('path_grade', 'TEXT'), ('path_mi', 'TEXT'), ('path_mi_depth', 'INTEGER'),
     ('path_lvsi', 'TEXT'), ('path_csi', 'TEXT'), ('path_ln_pos', 'INTEGER'),
     ('path_ln_total', 'INTEGER'), ('path_lnm', 'TEXT'), ('path_eu', 'TEXT'),
     ('path_figo', 'TEXT'), ('path_dx', 'TEXT'), ('path_other', 'TEXT'),
@@ -466,7 +466,7 @@ def compute_row(r, names, nums, phi_stats, gap_stats):
 
     mm = parse_mi_mm(surg) if surg else None
     if mm is not None:
-        vals['path_mi_mm'] = mm
+        vals['path_mi_depth'] = mm
 
     # ---- path_lvsi
     lv = parse_lvsi(surg) if surg else None
@@ -634,7 +634,7 @@ def compute_row(r, names, nums, phi_stats, gap_stats):
 SRC_OF = {
     'path_kind': '文本', 'path_on': '文本', 'path_histology': '文本',
     'path_grade': '文本/编码(tumor_grade)', 'path_mi': '文本/编码(肌层2)',
-    'path_mi_mm': '文本', 'path_lvsi': '文本/编码(lvsi)', 'path_csi': '文本/编码(csi)',
+    'path_mi_depth': '文本', 'path_lvsi': '文本/编码(lvsi)', 'path_csi': '文本/编码(csi)',
     'path_ln_pos': '文本', 'path_ln_total': '文本', 'path_lnm': '文本/编码(lnm)',
     'path_eu': '文本/编码(宫外转移)', 'path_figo': '编码(figo_canon)',
     'path_dx': '文本', 'path_other': '文本',
@@ -666,7 +666,7 @@ def dry_run(con, fam, names, nums):
 
     for r in rows:
         vals, qc = compute_row(r, names, nums, phi_stats, gap_stats)
-        write, skip = {}, {}
+        write = {}
         for col, v in vals.items():
             cur = r[col] if col in r.keys() else None
             if cur is None:

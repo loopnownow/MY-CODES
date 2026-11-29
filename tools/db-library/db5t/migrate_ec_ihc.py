@@ -54,11 +54,12 @@ import re
 import shutil
 import sqlite3
 import sys
+import os
 from pathlib import Path
 
-DB_CLIN = Path(r'D:/MyProjects/_DataBase/EC/ybc_EC_clin/ybc_EC_clindb')
-DB_FAM = Path(r'D:/MyProjects/_DataBase/EC/_PHI/ECdb')
-DEF_BAK = Path(r'D:/MyProjects/.Del/_by-function/db5t-pilot-20261124/_bak')
+DB_CLIN = Path(os.environ.get('DB5T_EC_CLIN') or r'D:/MyProjects/_DataBase/EC/ybc_EC_clin/ybc_EC_clindb')
+DB_FAM = Path(os.environ.get('DB5T_EC_FAM') or r'D:/MyProjects/_DataBase/EC/_PHI/ECdb')
+DEF_BAK = Path(os.environ.get('DB5T_BATCH') or r'D:/MyProjects/.Del/_by-function/db5t-pilot-20261124') / '_bak'
 
 # ---------------------------------------------------------------- 列清单
 # marker 顺序照规则表：ER / PR / P53 / Ki-67 / P16 / CK7 / Vimentin / MLH1 / MSH2 / MSH6 / PMS2 / PTEN
@@ -704,7 +705,7 @@ def dry_run(con, fam, names, nums):
 
     for r in rows:
         vals, qcs = compute_row(r, names, nums, phi_stats, gap)
-        write, skip = {}, {}
+        write = {}
         for col, v in vals.items():
             cur = r[col] if col in r.keys() else None
             if cur is None:
