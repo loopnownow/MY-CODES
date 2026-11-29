@@ -183,3 +183,7 @@ python -B tools/db-library/verify_db.py --db "{RAW}/MHE_AN/_PHI/MHE_ANdb"
 - 不移原档（`__zip` 归档原样保留）；只把档内表格解出入库。
 - 不自动做跨项目 / 跨叶实体 join；短码是归属人，不是患者主索引。
 - 不 `git commit` / `push` / 开 PR（由 Lead 处理）。
+
+## lab-align
+
+只读化验列对齐脚本在 `tools/db-library/lab-align/`。复跑入口与路径覆盖见该目录 `README.md`。不写库、不写 dict。
