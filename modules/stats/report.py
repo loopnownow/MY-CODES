@@ -33,6 +33,24 @@ _SAVE_TABLES_ON: bool = False
 _BAD_SHEET_CHARS = re.compile(r"[\[\]:*?/\\]")
 
 
+def _esc(value) -> str:
+    """Escape text interpolated into the results HTML page.
+
+    Feature names, group labels, captions, and error strings can carry
+    <, >, or & and would otherwise break a locally opened report.
+    """
+    if value is None:
+        return ""
+    try:
+        if pd.isna(value):
+            return ""
+    except (TypeError, ValueError):
+        pass
+    return html.escape(str(value), quote=True)
+
+
+
+
 _HEADER_MAP = {
     "feature": "Variable",
     "variable": "Variable",
@@ -202,8 +220,8 @@ def df_to_html(df: Optional[pd.DataFrame], elem_id: Optional[str] = None,
                 df = df.rename(columns={c: "DeLong vs " + str(c)[5:]})
     if _SAVE_TABLES_ON:
         _TABLE_SINK.append((str(elem_id or caption or f"Table{len(_TABLE_SINK) + 1}"), df.copy()))
-    id_attr = f' id="{elem_id}"' if elem_id else ""
-    headers = [_format_header(c) for c in df.columns]
+    id_attr = f' id="{_esc(elem_id)}"' if elem_id else ""
+    headers = [_esc(_format_header(c)) for c in df.columns]
     thead = "<thead><tr>" + "".join(f"<th>{h}</th>" for h in headers) + "</tr></thead>"
     tbody_rows = []
     for _, row in df.iterrows():
@@ -217,10 +235,10 @@ def df_to_html(df: Optional[pd.DataFrame], elem_id: Optional[str] = None,
                     txt = txt.lstrip()
             else:
                 cls = ""
-            cells.append(f"<td{cls}>{txt}</td>")
+            cells.append(f"<td{cls}>{_esc(txt)}</td>")
         tbody_rows.append("<tr>" + "".join(cells) + "</tr>")
     tbody = "<tbody>\n" + "\n".join(tbody_rows) + "\n</tbody>"
-    cap = f"<caption>{caption}</caption>\n" if caption else ""
+    cap = f"<caption>{_esc(caption)}</caption>\n" if caption else ""
     abbrevs = _collect_abbrevs_from_df(df)
     if extra_abbrevs:
         abbrevs |= set(extra_abbrevs)
@@ -228,7 +246,7 @@ def df_to_html(df: Optional[pd.DataFrame], elem_id: Optional[str] = None,
     if footnote and str(footnote).strip():
         notes += (
             '<p class="table-note"><span class="note-label">Note:</span> '
-            f'{footnote}</p>'
+            f'{_esc(footnote)}</p>'
         )
     return (
         f'<div class="table-wrap">'
@@ -275,8 +293,8 @@ def _img_tag(png_name: str, alt: str = "", out_dir: Optional[str] = None) -> str
     if out_dir is None:
         out_dir = str(getattr(cfg, "OUT_DIR", "") or "")
     if _f_exists(png_name, out_dir):
-        return f'<img src="PNG/{png_name}" alt="{alt}" class="fig">'
-    return f'<p class="muted">[Not available: {png_name}]</p>'
+        return f'<img src="PNG/{_esc(png_name)}" alt="{_esc(alt)}" class="fig">'
+    return f'<p class="muted">[Not available: {_esc(png_name)}]</p>'
 
 
 def figure1_section_html(out_dir: Optional[str] = None, force_img: bool = False) -> str:
@@ -707,7 +725,7 @@ def _nri_idi_section_html(combined_info: Optional[Dict[str, Any]], out_dir: str)
             layer = str(idi_res.get("layer") or "")
             apparent = bool(idi_res.get("apparent"))
         note = (
-            f"Locked-model probabilities on the <b>{layer or 'evaluation'}</b> layer. "
+            f"Locked-model probabilities on the <b>{_esc(layer or 'evaluation')}</b> layer. "
             "Bootstrap treats predicted probabilities as fixed (no refit). "
             "<b>PC</b> = previous classified; <b>SC</b> = subsequent classified."
         )
@@ -719,8 +737,8 @@ def _nri_idi_section_html(combined_info: Optional[Dict[str, Any]], out_dir: str)
         if cutoff_txt:
             note += f" Risk cutoffs: {cutoff_txt}."
         parts = [
-            f'<section><h2>F. NRI / IDI ({old_label} → Combined)</h2>',
-            f'<p class="note">{note}</p>',
+            f'<section><h2>F. NRI / IDI ({_esc(old_label)} → Combined)</h2>',
+            f'<p class="note">{_esc(note)}</p>',
         ]
         rows = []
         if isinstance(nri_res, dict):
@@ -792,7 +810,7 @@ def _nri_idi_section_html(combined_info: Optional[Dict[str, Any]], out_dir: str)
                 chord_name = ""
             if chord_name:
                 parts += [
-                    f'<h3>NRI reclassification — {name0} / {name1}</h3>',
+                    f'<h3>NRI reclassification — {_esc(name0)} / {_esc(name1)}</h3>',
                     _img_tag(chord_name, f"NRI chord {old_label}", out_dir),
                 ]
         idi_named = str(block.get("idi_file") or "").strip()
@@ -832,7 +850,7 @@ def _mediation_section_html(advanced_info: Optional[Dict[str, Any]], out_dir: st
     if med:
         if med.get("note"):
             parts.append(
-                f'<p class="note">{med["note"]} Bootstrap B={med.get("n_boot", "NA")}.</p>'
+                f'<p class="note">{_esc(med["note"])} Bootstrap B={_esc(med.get("n_boot", "NA"))}.</p>'
             )
         summ = med.get("summary")
         if summ is not None and len(summ):
@@ -978,12 +996,12 @@ def _table2_train_test_section(res_train, res_test) -> str:
         )
     body = body.replace(
         "<caption>Table 1</caption>",
-        f"<caption>{cap}</caption>",
+        f"<caption>{_esc(cap)}</caption>",
         1,
     )
     return (
-        f'<section><h2>{h2}</h2>\n'
-        f'<p class="note">{note}</p>\n'
+        f'<section><h2>{_esc(h2)}</h2>\n'
+        f'<p class="note">{_esc(note)}</p>\n'
         + body
         + "</section>"
     )
@@ -1068,11 +1086,11 @@ def _block_cat_section(data, pos_label: str, neg_label: str) -> str:
                         levels_all.append(lv)
             head = ['<th class="col-first">Level</th>']
             for lab, n, n_pos, *_rest in per_set:
-                head.append(f"<th>{lab} {pos_label} (n={n_pos})</th>")
-                head.append(f"<th>{lab} {neg_label} (n={n - n_pos})</th>")
+                head.append(f"<th>{_esc(lab)} {_esc(pos_label)} (n={n_pos})</th>")
+                head.append(f"<th>{_esc(lab)} {_esc(neg_label)} (n={n - n_pos})</th>")
             body_rows = []
             for lv in levels_all:
-                cells = [f'<td class="col-first indent">{lv}</td>']
+                cells = [f'<td class="col-first indent">{_esc(lv)}</td>']
                 for _lab, n, n_pos, _levels, counts, _p in per_set:
                     hit = counts.get(lv)
                     if hit is None:
@@ -1085,10 +1103,10 @@ def _block_cat_section(data, pos_label: str, neg_label: str) -> str:
             for item in per_set:
                 p_cells.append(f'<td colspan="2">{item[5]:.3f}</td>')
             body_rows.append("<tr>" + "".join(p_cells) + "</tr>")
-            elem = f"block-cat-{block}-{column}".replace(" ", "_")
+            elem = _esc(f"block-cat-{block}-{column}".replace(" ", "_"))
             tables.append(
                 f'<div class="table-wrap"><table class="threeline" id="{elem}">\n'
-                f"<caption>{column} ({block})</caption>\n"
+                f"<caption>{_esc(column)} ({_esc(block)})</caption>\n"
                 "<thead><tr>" + "".join(head) + "</tr></thead>\n"
                 "<tbody>\n" + "\n".join(body_rows) + "\n</tbody>\n</table>"
                 '<p class="table-note"><span class="note-label">Note:</span> '
@@ -1327,7 +1345,7 @@ def _table1_multiheader_html(
     n_tr, n_te = len(g_tr), len(g_te)
 
     def _rowspan_headers(cols) -> str:
-        return "".join(f'<th rowspan="3">{_format_header(c)}</th>' for c in cols)
+        return "".join(f'<th rowspan="3">{_esc(_format_header(c))}</th>' for c in cols)
 
     r1 = '<th rowspan="3" class="col-first">Variable</th>'
     if n_tr:
@@ -1346,7 +1364,7 @@ def _table1_multiheader_html(
         cells = []
         for c in cols:
             name, _n = _parse_group_header(c)
-            cells.append(f"<th>{_format_header(name)}</th>")
+            cells.append(f"<th>{_esc(_format_header(name))}</th>")
         return "".join(cells)
 
     def _hdr_ns(cols):
@@ -1366,7 +1384,7 @@ def _table1_multiheader_html(
         out = []
         for c in cols:
             val = row[c] if c in row.index else ""
-            out.append(f"<td>{'' if pd.isna(val) else val}</td>")
+            out.append(f"<td>{'' if pd.isna(val) else _esc(val)}</td>")
         return out
 
     def _td_p(row, has):
@@ -1375,7 +1393,7 @@ def _table1_multiheader_html(
         if row is None:
             return ["<td></td>"]
         pv = row["P value"] if "P value" in row.index else ""
-        return [f"<td>{'' if pd.isna(pv) else pv}</td>"]
+        return [f"<td>{'' if pd.isna(pv) else _esc(pv)}</td>"]
 
     def _td_vs(row, cols):
         if not cols:
@@ -1385,13 +1403,13 @@ def _table1_multiheader_html(
         out = []
         for c in cols:
             val = row[c] if c in row.index else ""
-            out.append(f"<td>{'' if pd.isna(val) else val}</td>")
+            out.append(f"<td>{'' if pd.isna(val) else _esc(val)}</td>")
         return out
 
     def _name_cell(name: str) -> str:
         indent = str(name).startswith("  ")
         cls = "col-first indent" if indent else "col-first"
-        return f'<td class="{cls}">{str(name).lstrip()}</td>'
+        return f'<td class="{cls}">{_esc(str(name).lstrip())}</td>'
 
     blocks_tr = _table1_variable_blocks(t_train) if t_train is not None else []
     blocks_te = _table1_variable_blocks(t_test) if t_test is not None else []
@@ -1439,7 +1457,7 @@ def _table1_multiheader_html(
 
     tbody = "<tbody>\n" + "\n".join(body_rows) + "\n</tbody>"
     return (
-        f'<div class="table-wrap"><table class="threeline multihead" id="{elem_id}">\n'
+        f'<div class="table-wrap"><table class="threeline multihead" id="{_esc(elem_id)}">\n'
         f'<caption>Table 1</caption>\n'
         f"{thead}\n{tbody}\n</table>"
         f'<p class="table-note"><span class="note-label">Note:</span> '
@@ -1739,7 +1757,7 @@ def _figures_section_html(
             any_fig = True
     if _dca_enabled() and _f_exists("panel_dca.png", out_dir):
         dca_title = "DCA (train | test)" if _internal_holdout() else "DCA"
-        parts += [f"<h3>{dca_title}</h3>", _img_tag("panel_dca.png", "DCA panel", out_dir)]
+        parts += [f"<h3>{_esc(dca_title)}</h3>", _img_tag("panel_dca.png", "DCA panel", out_dir)]
         any_fig = True
     nomo_cal = _nomogram_calibration_html(out_dir)
     if nomo_cal:
@@ -1808,7 +1826,7 @@ def _survival_section_html(out_dir: str) -> str:
                     disp[col] = disp[col].map(
                         lambda v: "NA" if pd.isna(v) or not np.isfinite(float(v)) else f"{float(v):.3f}"
                     )
-        parts += [f"<h3>{key.replace('_', ' ')}</h3>", df_to_html(disp, f"km-{key}")]
+        parts += [f"<h3>{_esc(key.replace('_', ' '))}</h3>", df_to_html(disp, f"km-{key}")]
     if cox_frames:
         cox = pd.concat(cox_frames, ignore_index=True)
         disp = cox.copy()
@@ -1867,7 +1885,7 @@ def _external_section_html(external_results: Optional[list], out_dir: str) -> st
     parts = [
         "<section><h2>External validation — locked nomogram</h2>",
         f'<p class="note">Main Combined / RadScore / Clinical model is not re-selected. '
-        f"Val mode: <code>{mode}</code> ({mode_note}). "
+        f"Val mode: <code>{_esc(mode)}</code> ({_esc(mode_note)}). "
         + (
             "Multiple external sets are stitched and labelled A, B, …."
             if n_ext >= 2
@@ -1910,7 +1928,7 @@ def _external_section_html(external_results: Optional[list], out_dir: str) -> st
                         parts.append(hl_tbl)
     for rec in rows:
         title = rec.get("display") or rec.get("level")
-        parts.append(f"<h3>{title}</h3>")
+        parts.append(f"<h3>{_esc(title)}</h3>")
         info = (rec.get("splits") or {}).get("ext") or {}
         parts.append(
             f'<p class="note">n={info.get("n")} '
@@ -1918,10 +1936,10 @@ def _external_section_html(external_results: Optional[list], out_dir: str) -> st
         )
         skip = str(info.get("skip_reason") or "").strip()
         if skip:
-            parts.append(f'<p class="warn">{skip}</p>')
+            parts.append(f'<p class="warn">{_esc(skip)}</p>')
         ipcw_note = str(info.get("ipcw_note") or "").strip()
         if ipcw_note:
-            parts.append(f'<p class="warn">{ipcw_note}</p>')
+            parts.append(f'<p class="warn">{_esc(ipcw_note)}</p>')
         mdf = info.get("metrics")
         if _roc_enabled() and isinstance(mdf, pd.DataFrame) and len(mdf):
             need = {"Model", "Threshold", "AUC", "AUC_CI_low", "AUC_CI_high"}
@@ -1973,7 +1991,7 @@ def _subgroup_section_html(subgroup_results: Optional[list], out_dir: str) -> st
     parts = [
         "<section><h2>E. Subgroup performance — locked nomogram</h2>",
         f'<p class="note">Main Combined / RadScore / Clinical model is not refit. '
-        f"Subgroup column: <code>{col}</code>. Val mode: <code>{sg_mode}</code> "
+        f"Subgroup column: <code>{_esc(col)}</code>. Val mode: <code>{_esc(sg_mode)}</code> "
         f"({mode_note}). Metrics apply the training formula within each level "
         f"(training and test). Like-kind figures are stitched train | test "
         f"and labelled A, B.</p>",
@@ -1995,13 +2013,13 @@ def _subgroup_section_html(subgroup_results: Optional[list], out_dir: str) -> st
         parts.append(df_to_html(pd.DataFrame(summary_rows), "subgroup-auc-summary"))
     for rec in rows:
         title = rec.get("display") or rec.get("level")
-        parts.append(f"<h3>{title}</h3>")
+        parts.append(f"<h3>{_esc(title)}</h3>")
         for split in ("train", "test"):
             info = (rec.get("splits") or {}).get(split)
             if not info:
                 continue
             parts.append(
-                f'<p class="note">{split}: n={info.get("n")} '
+                f'<p class="note">{_esc(split)}: n={info.get("n")} '
                 f'(events={info.get("n1")}, non-events={info.get("n0")})</p>'
             )
             mdf = info.get("metrics")
@@ -2058,7 +2076,7 @@ def _build_panel(panel_label: str, ds, rad_res, clin_res, panel_title: str,
     """
     if out_dir is None:
         out_dir = str(getattr(cfg, "OUT_DIR", "") or "")
-    parts = [f'<h2>{panel_title}</h2>']
+    parts = [f'<h2>{_esc(panel_title)}</h2>']
     is_val = _is_validation_panel(panel_label)
     is_all = panel_label == "all"
 
@@ -2180,10 +2198,10 @@ def _build_panel(panel_label: str, ds, rad_res, clin_res, panel_title: str,
                 gname = str(getattr(src, "group_name", "") or "").strip()
                 title = "Selected radiomics features"
                 if gname:
-                    title = f"Selected radiomics features — {html.escape(gname)}"
+                    title = f"Selected radiomics features — {_esc(gname)}"
                 parts.append(
                     f'<p class="sel-feat"><b>{title} '
-                    f'({tag}, {len(rfeats)}):</b> {", ".join(shown)}{more}</p>'
+                    f'({_esc(tag)}, {len(rfeats)}):</b> {_esc(", ".join(shown))}{more}</p>'
                 )
                 if not groups and method != "logistic":
                     t2 = _clean_table2_df(src)
@@ -2327,7 +2345,7 @@ def _ols_fit_table_html(src) -> str:
         f"{label} uses these coefficients."
     )
     return (
-        f"<h3>RadScore Linear Fit (OLS) — {html.escape(label)}</h3>"
+        f"<h3>RadScore Linear Fit (OLS) — {_esc(label)}</h3>"
         + df_to_html(_format_ols_df(df), f"ols-fit-{label}", footnote=foot)
     )
 
@@ -2398,7 +2416,7 @@ def _radiomics_logistic_html(rad_res, panel_label: str) -> str:
                 continue
             raw_name = str(getattr(g, "group_name", "") or getattr(g, "score_name", "") or "group")
             blocks.append(
-                f"<h2>Radiomics logistic — {html.escape(raw_name)}</h2>\n{inner}"
+                f"<h2>Radiomics logistic — {_esc(raw_name)}</h2>\n{inner}"
             )
         return "\n".join(blocks)
     parts: List[str] = []
@@ -2609,7 +2627,7 @@ def _assoc_sections_html(assoc: Optional[dict]) -> list[str]:
         extra = _adjust_note(n_fam, do_fdr, do_fwer, shared)
         if extra:
             note = note + " " + extra
-        block = ["<section><h2>ANCOVA</h2>", f'<p class="note">{note}</p>']
+        block = ["<section><h2>ANCOVA</h2>", f'<p class="note">{_esc(note)}</p>']
         if params is not None:
             block.append("<h3>Parameter estimates</h3>")
             block.append(df_to_html(params, "ancova-params", caption="ANCOVA parameter estimates"))
@@ -2637,7 +2655,7 @@ def _assoc_sections_html(assoc: Optional[dict]) -> list[str]:
             note = note + " " + extra
         parts.append("\n".join([
             "<section><h2>Multiple Linear Regression</h2>",
-            f'<p class="note">{note}</p>',
+            f'<p class="note">{_esc(note)}</p>',
             df_to_html(
                 betas, "mlr-group",
                 caption="Group effect",
@@ -2647,10 +2665,10 @@ def _assoc_sections_html(assoc: Optional[dict]) -> list[str]:
         ]))
     warns = [str(w) for w in (assoc.get("warnings") or []) if str(w).strip()]
     if warns and parts:
-        items = "".join(f"<li>{w}</li>" for w in warns)
+        items = "".join(f"<li>{_esc(w)}</li>" for w in warns)
         parts.append(f'<section class="warn"><h2>Linear model warnings</h2><ul>{items}</ul></section>')
     elif warns and not parts:
-        items = "".join(f"<li>{w}</li>" for w in warns)
+        items = "".join(f"<li>{_esc(w)}</li>" for w in warns)
         parts.append(f'<section class="warn"><h2>Linear model warnings</h2><ul>{items}</ul></section>')
     return parts
 
@@ -2705,7 +2723,7 @@ def _partial_html(assoc: Optional[dict]) -> str:
     )
     return "\n".join([
         "<h3>Partial correlation</h3>",
-        f'<p class="note">{note}</p>',
+        f'<p class="note">{_esc(note)}</p>',
         df_to_html(disp, "partial-corr", caption="Partial correlation", footnote=note),
     ])
 
@@ -2781,7 +2799,7 @@ def generate_results_html(data, res_all, res_train=None, res_test=None,
     print(f"═══ {page_title.upper()} ═══")
 
     html_parts = [
-        f'<header>\n<h1>{page_title}</h1>\n</header>',
+        f'<header>\n<h1>{_esc(page_title)}</h1>\n</header>',
     ]
     try:
         from modules import __version__ as _mod_ver
@@ -2794,10 +2812,10 @@ def generate_results_html(data, res_all, res_train=None, res_test=None,
     if run_status and str(run_status.get("status") or "OK") != "OK":
         fails = run_status.get("failures") or []
         items = "".join(
-            f"<li><b>{x.get('name')}</b>: {x.get('error')}</li>" for x in fails
+            f"<li><b>{_esc(x.get('name'))}</b>: {_esc(x.get('error'))}</li>" for x in fails
         )
         html_parts.append(
-            f'<section class="warn"><h2>Run status: {run_status.get("status")}</h2>'
+            f'<section class="warn"><h2>Run status: {_esc(run_status.get("status"))}</h2>'
             f"<p>One or more requested analyses did not complete. "
             f"Do not treat missing modules as having been run.</p>"
             f"<ul>{items}</ul></section>"
@@ -2960,7 +2978,7 @@ def generate_results_html(data, res_all, res_train=None, res_test=None,
     full_html = (
         '<!DOCTYPE html>\n<html lang="en" data-bg="night">\n<head>\n<meta charset="UTF-8">\n'
         '<meta name="viewport" content="width=device-width, initial-scale=1.0">\n'
-        f'<title>{page_title}</title>\n{_report_theme_boot()}{css}\n</head>\n<body>\n'
+        f'<title>{_esc(page_title)}</title>\n{_report_theme_boot()}{css}\n</head>\n<body>\n'
         f'{_report_theme_bar()}\n\n'
         + '\n\n'.join(html_parts) + '\n\n</body>\n</html>'
     )
