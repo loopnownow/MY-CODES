@@ -21,7 +21,7 @@ import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 
-BATCH = pathlib.Path(os.environ.get('DB5T_BATCH') or r'D:\MyProjects\.Del\_by-function\db5t-pilot-20261124')
+BATCH = pathlib.Path(os.environ.get('DB5T_BATCH') or r'D:\MyProjects\_DataBase\_lab\db-runtime\db5t-pilot-20261124')
 RAW = pathlib.Path(os.environ.get('DB5T_RAW') or r'D:\MyProjects\_DataBase')
 FAMILY = RAW / 'Family'
 # 默认库根：显式 DB5T_ROOT 优先；转正后真库根是 {RAW}\Family；都没有才回落到批次 stage

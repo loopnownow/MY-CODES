@@ -7,7 +7,7 @@
 写法约束（lead m04269）：
   1. 只写白名单文件（<fam>db / 目录说明.md），不碰 _DataBase；
   2. 内容全部现读现算（表清单+行数、src 数、built_at、门禁结果、PHI 边界），不手填；
-  3. 幂等：重复调用内容一致（门禁部分读 {DEL}\\gates\\gate.log 的最新片段）。
+  3. 幂等：重复调用内容一致（门禁部分读 {RAW}\\_lab\\db-runtime\\gates\\gate.log 的最新片段）。
 """
 import json
 import os
@@ -18,9 +18,9 @@ import sys
 import paths as _P  # DB5T_BATCH / DB5T_ROOT 可覆盖
 
 STAGE = _P.STAGE
-# 与 gates.py 同源：派生物落 DEL（DB5T_CSV_DIR 可覆盖）
+# 与 gates.py 同源：派生物落 {RAW}\_lab\db-runtime\gates（DB5T_CSV_DIR 可覆盖）
 GATELOG = pathlib.Path(os.environ.get('DB5T_CSV_DIR', '').strip()
-                       or pathlib.Path(_P.BATCH).parent.parent / 'gates') / 'gate.log'
+                       or pathlib.Path(os.environ.get('DB_RUNTIME') or r'D:\MyProjects\_DataBase\_lab\db-runtime') / 'gates') / 'gate.log'
 PHI_FAMILY_TABLES = {'id', 'id_number'}
 
 
@@ -95,7 +95,7 @@ def write_family(fam):
         '## 库角色',
         '- 家族库：身份（`id`/`id_number`）的唯一落点，**PHI 只允许出现在 `id` 表**。'
         '字典已升全局 `_DataBase\\Family\\dict.db`（2026-11-28），本库不含 `dict`。',
-        f'- 生成时间 {m.get("built_at", "未记录")}；建库脚本与派生物在 `{{DEL}}\\_by-function\\<batch>\\`，库内不留 `_work`。',
+        f'- 生成时间 {m.get("built_at", "未记录")}；建库脚本与派生物在 `{{RAW}}\\_lab\\db-runtime\\`，库内不留 `_work`。',
     ]
     if m.get('no_data') == '1':
         lines.append(f'- **本家族无数据**（`no_data=1`）：{m.get("no_data_reason", "未记录原因")}')

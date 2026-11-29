@@ -116,7 +116,7 @@ def norm_rel(s):
 
 
 # ---------------------------------------------------------------------------
-# 台账归属：扫 {DEL}/_by-function 下全部 tsv 台账，按 (code,family) 证据筛
+# 台账归属：扫 {RAW}/_lab/db-runtime 下全部 tsv 台账，按 (code,family) 证据筛
 # ---------------------------------------------------------------------------
 
 def _rel_candidates(row, code):
@@ -695,14 +695,14 @@ def parse_args(argv=None):
     ap = argparse.ArgumentParser(
         description="校验短码库（结构/计数/引用/台账/新口径/禁伦理材料；P0/P1/P2 分级）",
         formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog=("台账按 <code>+<family> 精确归属：默认扫 {DEL}/harvested 与 {DEL}/_by-function 下 MOVED/新 CLI 台账，\n"
+        epilog=("台账按 <code>+<family> 精确归属：默认扫 {DEL}/harvested 与 {RAW}/_lab/db-runtime 下 MOVED/新 CLI 台账，\n"
                 "按文件名 token 与行内路径证据筛，再以 rel 精确或 sha256 命中做覆盖。\n"
                 "新口径：叶内只留 目录说明.md（PHI 例外 warn）、归档只在 __zip、\n"
                 "__zip 层级 ≤2 无子目录、meta.rule 现行口径、archive→member 映射存在。"))
     ap.add_argument("--db", required=True, type=Path, help="库文件，如 ...\\MHE_AN\\_PHI\\MHE_ANdb")
     ap.add_argument("--code", default=None, help="短码（缺省读 meta.short_code）")
     ap.add_argument("--del-root", type=Path, default=DEFAULT_DEL_ROOT,
-                    help="台账根目录（缺省同时扫 {DEL}/harvested 与 {DEL}/_by-function）")
+                    help="台账根目录（缺省同时扫 {DEL}/harvested 与 {RAW}/_lab/db-runtime）")
     ap.add_argument("--quiet", action="store_true",
                     help="只打印发现（含 INFO 级发现）与结果行，隐藏 ok/进度信息")
     return ap.parse_args(argv)

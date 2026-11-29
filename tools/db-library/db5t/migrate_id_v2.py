@@ -241,7 +241,7 @@ def main(argv=None):
         return 2
     stamp = datetime.now().strftime('%Y%m%d-%H%M')
     bdir = Path(a.backup_dir) if a.backup_dir else \
-        Path(os.environ.get('D82_WORK') or r'D:\MyProjects\.Del\_by-function\db5t-pilot-20261124\_work') / f'id_v2_backup_{stamp}'
+        Path(os.environ.get('D82_WORK') or r'D:\MyProjects\_DataBase\_lab\db-runtime\db5t\_work') / f'id_v2_backup_{stamp}'
 
     print(f'{"== 写盘 ==" if a.apply else "== dry-run =="} {len(dbs)} 个家族库；'
           f'备份目录 {bdir if a.apply else "(dry-run 不备份)"}')

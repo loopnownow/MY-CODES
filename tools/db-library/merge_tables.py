@@ -625,7 +625,7 @@ def run(args):
             ingest_merged(args.into, produced, key)
         else:
             print(f"  合并表留在输出目录（未写 _DataBase）：{produced}")
-        print(f"  原件 {len(files)} 个已移入 .Del：{odir}")
+        print(f"  原件 {len(files)} 个已移入原件区：{odir}")
         left = [p.name for p in src.iterdir()]
         print("  叶根剩余：", left)
 
@@ -652,7 +652,7 @@ def parse_args(argv=None):
     ap.add_argument("--db-root", type=Path, default=DEFAULT_DB_ROOT,
                     help=f"_DataBase 根（默认 {DEFAULT_DB_ROOT}）")
     ap.add_argument("--batch", default=DEFAULT_BATCH,
-                    help=f"{{DEL}}/_by-function 下的批次目录（默认 {DEFAULT_BATCH}）")
+                    help=f"{{RAW}}/_lab/db-runtime 下的批次目录（默认 {DEFAULT_BATCH}）")
     ap.add_argument("--stamp", default=None, help="输出日期戳 YYYYMMDD（默认今天）")
     ap.add_argument("--out", type=Path, default=None,
                     help="输出目录（默认 <batch>/staging/；落在 _DataBase 内需 --in-db/--into）")

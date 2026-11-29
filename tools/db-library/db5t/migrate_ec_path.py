@@ -51,7 +51,7 @@ from pathlib import Path
 
 DB_CLIN = Path(os.environ.get('DB5T_EC_CLIN') or r'D:/MyProjects/_DataBase/EC/ybc_EC_clin/ybc_EC_clindb')
 DB_FAM = Path(os.environ.get('DB5T_EC_FAM') or r'D:/MyProjects/_DataBase/EC/_PHI/ECdb')
-DEF_BAK = Path(os.environ.get('DB5T_BATCH') or r'D:/MyProjects/.Del/_by-function/db5t-pilot-20261124') / '_bak'
+DEF_BAK = Path(os.environ.get('D82_BAK') or r'D:/MyProjects/_DataBase/_lab/db-runtime/db5t/_bak')
 
 # ---------------------------------------------------------------- 列清单
 PATH_COLS = [

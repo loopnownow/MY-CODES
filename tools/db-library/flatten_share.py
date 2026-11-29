@@ -121,7 +121,7 @@ def parse_args(argv=None):
     ap.add_argument("--db-root", type=Path, default=core.DEFAULT_DB_ROOT,
                     help=f"_DataBase 根（默认 {core.DEFAULT_DB_ROOT}）")
     ap.add_argument("--batch", default=DEFAULT_BATCH,
-                    help=f"{{DEL}}/_by-function 下的批次目录（默认 {DEFAULT_BATCH}）")
+                    help=f"{{RAW}}/_lab/db-runtime 下的批次目录（默认 {DEFAULT_BATCH}）")
     ap.add_argument("--apply", action="store_true", help="落盘（缺省 dry-run）")
     ap.add_argument("--ledger", type=Path, default=None, help="台账路径（缺省 <batch>/FLATTEN-<FAM>-<date>.tsv）")
     return ap.parse_args(argv)

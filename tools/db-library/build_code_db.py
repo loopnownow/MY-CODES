@@ -245,7 +245,7 @@ def parse_args(argv=None):
     ap.add_argument("--db-root", type=Path, default=DEFAULT_DB_ROOT,
                     help=f"_DataBase 根（默认 {DEFAULT_DB_ROOT}）")
     ap.add_argument("--batch", default=DEFAULT_BATCH,
-                    help=f"{{DEL}}/_by-function 下的批次目录（默认 {DEFAULT_BATCH}）")
+                    help=f"{{RAW}}/_lab/db-runtime 下的批次目录（默认 {DEFAULT_BATCH}）")
     ap.add_argument("--move", action="store_true",
                     help="建库后移原件到批次 originals/<code>/<family>/<leaf>/ 并写台账")
     ap.add_argument("--from-originals", action="store_true",

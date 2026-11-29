@@ -6,7 +6,7 @@
 - 归档：只在 <family>/__zip/（层级 ≤2，ethics/thesis 打平为 <slug>__<name>）
 - 档内表格：解出入库，doc.rel_path = <FAM>/__zip[/<类>]/<档名>/<成员>
 - 叶内：只留 目录说明.md（未入库 PHI/模板例外，见 LEAF_EXCEPTIONS）
-- 原件：入 {DEL}/_by-function/<batch>/originals/<code>/<family>/<leaf>/
+- 原件：入 {RAW}/_lab/db-runtime/<batch>/originals/<code>/<family>/<leaf>/
 - 台账：kind=table|archive|archive-member，sha256 全记
 
 本模块只提供函数与常量，不写盘（除 open/create 由调用方显式触发）。
@@ -26,11 +26,11 @@ from pathlib import Path
 
 from common import ledger_write, norm, read_any, sha256
 
-# C1 公网路径门：本机默认值必须能被环境变量覆盖（DB_ROOT / DEL_ROOT），公开仓不写死盘符。
+# C1 公网路径门：本机默认值必须能被环境变量覆盖（DB_ROOT / DB_RUNTIME / DEL_ROOT），公开仓不写死盘符。
 DEFAULT_DB_ROOT = Path(os.environ.get("DB_ROOT") or r"D:\MyProjects\_DataBase")
 DEL = Path(os.environ.get("DEL_ROOT") or r"D:\MyProjects\.Del")
 DEL_ROOT = DEL / "harvested"      # 台账/历史：批次搬进终弃档后 verify_db 仍能找到
-WORK_ROOT = DEL / "_by-function"  # 新批次写入位（不写终弃档）
+WORK_ROOT = Path(os.environ.get("DB_RUNTIME") or (DEFAULT_DB_ROOT / "_lab" / "db-runtime"))  # 新批次/工作默认
 
 
 def batch_dir(name: str, root: Path | None = None) -> Path:
@@ -96,7 +96,7 @@ PHI_COL = re.compile(r"身份证|电话|手机|邮箱|地址")
 ID_PRIO = ((r"全院号|empi", 10), (r"影像号", 20), (r"门诊号", 30), (r"住院号", 40),
            (r"病理号", 50), (r"医技号", 60), (r"patient", 65), (r"^id$", 70),
            (r"样本编号", 80), (r"编号|case\s*no\.?", 85))
-DEFAULT_PHI_SALT = WORK_ROOT / "db-qc-20261113" / "phi-salt.txt"
+DEFAULT_PHI_SALT = WORK_ROOT / "db-qc" / "phi-salt.txt"
 
 
 def is_core6t(con):
@@ -127,7 +127,7 @@ def id_prio(kind):
 
 
 def phi_salt(path=None):
-    """读取 PHI 假名盐（缺省 {DEL}/_by-function/db-qc-20261113/phi-salt.txt）。"""
+    """读取 PHI 假名盐（缺省 {RAW}/_lab/db-runtime/db-qc/phi-salt.txt）。"""
     p = Path(path) if path else DEFAULT_PHI_SALT
     return p.read_text(encoding="utf-8").strip() if p.is_file() else ""
 

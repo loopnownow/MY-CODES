@@ -32,11 +32,11 @@
 - 档内表格解出入库（`doc.rel_path = <FAM>/__zip[/<类>]/<档名>/<成员>`）；
   档内非表格成员留在档内，原档不移动。
 - 叶内只留 `目录说明.md`；唯一例外 `MHE_PA/lx_MHE_1` 的 PHI 表（见 `LEAF_EXCEPTIONS`）。
-- 原件移 `{DEL}\_by-function\<batch>\originals\<code>\<family>\<leaf>\<叶内相对路径>`，
+- 原件移 `{RAW}\_lab\db-runtime\<batch>\originals\<code>\<family>\<leaf>\<叶内相对路径>`，
   台账逐行 sha256 + kind。
 - **三根约定（2026-11-11，A1）**：`db_core.DEL` = `{DEL}`；`DEL_ROOT` = `{DEL}\harvested`
-  （**台账 / 历史**，批次搬进终弃档后 `verify_db` 仍能找到）；`WORK_ROOT` = `{DEL}\_by-function`
-  （**新批次写入位**，避免把在途工作写进终弃档）。取批次目录用 `core.batch_dir(name)`；
+  （**台账 / 历史**，批次搬进终弃档后 `verify_db` 仍能找到）；`WORK_ROOT` = `{RAW}\_lab\db-runtime`（可用环境变量 `DB_RUNTIME` 覆盖）
+  （**新批次写入位**，不再默认写 `{DEL}`）。取批次目录用 `core.batch_dir(name)`；
   回放历史批次用 `core.find_batch(name)`（依次找 `WORK_ROOT` → `DEL_ROOT` → `<name>__bulk-*`）。
   `verify_db` 缺省同时扫 `DEL_ROOT` 与 `WORK_ROOT`；`--del-root` 仍可只指定一个。
 - 叶内 raw 按单元（叶下第一层路径名；直属文件 = `loose`）打包到
@@ -65,7 +65,7 @@
   医技号 60 > patient 65 > id 70 > 样本编号 80 > 编号 85 > 其它 90）。
 - PHI：缺省明文入库（DB-QC v1.5 放行 fact 层明文，D21 仅 P2）；`Ingestor(..., mask_phi=True)`
   或 `sweep_tables.py --mask-phi` 把 `身份证|电话|手机|邮箱|地址` 值写成 `P+sha256(salt+值)[:12]`
-  （salt 缺省 `{DEL}\_by-function\db-qc-20261113\phi-salt.txt`，见 `core.phi_salt`）；
+  （salt 缺省 `{RAW}\_lab\db-runtime\db-qc\phi-salt.txt`，见 `core.phi_salt`）；
   按家族口径选用（RDL 等），姓名 / 住院号 / 门诊号 / 影像号仍明文。
 - 自测：`python -B tools/db-library/test_core6t.py`（6t 直写 + legacy 回归；本机无 6t 库时该段 SKIP，全部落 `%TEMP%`）。
 - 新增家族库仍可走 `core.create_db`（legacy DDL）；旧库迁移由 db-qc 批次脚本负责，不在本模块。
@@ -105,7 +105,7 @@ python -B tools/db-library/verify_db.py --db "{RAW}/MHE_AN/_PHI/MHE_ANdb"
 ```
 
 公共参数：`--db-root`（默认 `{RAW}`）、`--batch`
-（批次名；新批次落 `{DEL}\_by-function`，回放历史走 `{DEL}\harvested`）、`--family` / `--code`。`merge_tables.py`
+（批次名；新批次落 `{RAW}\_lab\db-runtime`，回放历史走 `{DEL}\harvested`）、`--family` / `--code`。`merge_tables.py`
 另有 `--stamp YYYYMMDD`。
 
 ### build_code_db.py

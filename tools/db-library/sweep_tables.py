@@ -2,7 +2,7 @@
 """叶内散表入库：`<family>\\<leaf>\\**\\*.xlsx|xls|csv` → 库，原件移 {DEL} originals。
 
 口径：叶内只留 `目录说明.md`；表格入库后原件按
-`{DEL}/_by-function/<batch>/originals/<code>/<family>/<leaf>/<叶内相对路径>`
+`{RAW}/_lab/db-runtime/<batch>/originals/<code>/<family>/<leaf>/<叶内相对路径>`
 归位（保留相对路径）。档内表请用 `build_code_db.py --share-archives` 或
 `archive_ingest.py`；叶内残留压缩档本 CLI 只告警，不处理。
 
@@ -127,7 +127,7 @@ def parse_args(argv=None):
     ap.add_argument("--db-root", type=Path, default=core.DEFAULT_DB_ROOT,
                     help=f"_DataBase 根（默认 {core.DEFAULT_DB_ROOT}）")
     ap.add_argument("--batch", default=DEFAULT_BATCH,
-                    help=f"{{DEL}}/_by-function 下的批次目录（默认 {DEFAULT_BATCH}）")
+                    help=f"{{RAW}}/_lab/db-runtime 下的批次目录（默认 {DEFAULT_BATCH}）")
     ap.add_argument("--apply", action="store_true", help="落盘（缺省 dry-run）")
     ap.add_argument("--mask-phi", action="store_true",
                     help="fact 层 身份证|电话|手机|邮箱|地址 值假名化（RDL 等家族口径）")

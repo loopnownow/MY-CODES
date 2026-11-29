@@ -30,7 +30,7 @@ from pathlib import Path
 
 import d82 as D82
 
-BATCH = Path(os.environ.get('DB5T_BATCH') or r'D:\MyProjects\.Del\_by-function\db5t-pilot-20261124')
+BATCH = Path(os.environ.get('DB5T_BATCH') or r'D:\MyProjects\_DataBase\_lab\db-runtime\db5t-pilot-20261124')
 WORK = Path(os.environ.get('DB5T_WORK') or (BATCH / '_work'))
 BACKUP_DIR = WORK / 'd82_struct_bak'
 
