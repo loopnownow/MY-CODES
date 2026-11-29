@@ -50,7 +50,7 @@ TRIM = " `（(，,；;"
 def glossary_root() -> Path:
     value = (os.environ.get(GLOSSARY_ROOT_ENV) or "").strip()
     if not value:
-        raise SystemExit("set %s to the 0doc glossary seat (<GROK_ROOT>\\_Docs\\_library\\glossary)" % GLOSSARY_ROOT_ENV)
+        raise SystemExit("set %s to the `_Docs` glossary seat (<GROK_ROOT>\\_Docs\\_library\\glossary)" % GLOSSARY_ROOT_ENV)
     return Path(value)
 
 

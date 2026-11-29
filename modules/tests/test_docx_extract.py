@@ -8,7 +8,7 @@ from pathlib import Path
 import docx
 import pytest
 
-# docx_extract: in-repo tools/ first, then ODOC_CODE / GROK_ROOT fallbacks
+# docx_extract: in-repo tools/ first, then ODOC_CODE / GROK_ROOT/_Docs fallbacks
 def _resolve_ms_body() -> Path:
     repo = Path(__file__).resolve().parents[2]
     cands: list[Path] = [repo / "tools" / "write-paper"]  # 2026-11-01 P2: tools/ moved into this repo
@@ -16,7 +16,7 @@ def _resolve_ms_body() -> Path:
         cands.append(Path(os.environ["ODOC_CODE"]) / "05-manuscript" / "write-paper")
     if os.environ.get("GROK_ROOT"):
         cands.append(
-            Path(os.environ["GROK_ROOT"]) / "0doc" / "_code" / "05-manuscript" / "write-paper"
+            Path(os.environ["GROK_ROOT"]) / "_Docs" / "_code" / "05-manuscript" / "write-paper"
         )
     for hit in cands:
         if (hit / "docx_extract.py").is_file():

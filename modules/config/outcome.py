@@ -86,6 +86,7 @@ _RESERVED_ANALYSIS_OUT_ROOTS = frozenset({
     "ref",
     "0result",
     "0del",
+    ".Del",
     "output",
     "results",
     "modules",

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-harvest_write_phrases.py -- count the owner's recurring manuscript wording in the 0doc glossary.
+harvest_write_phrases.py -- count the owner's recurring manuscript wording in the `_Docs` (资料库) glossary.
 
 Reads the paragraph layer of `_library\\glossary\\banks` (paras.jsonl), groups it by IMRAD section, and
 counts sentence-head / sentence-tail phrases per section. Offline, stdlib only,
@@ -332,7 +332,7 @@ def as_markdown(rows, docs, args) -> str:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(
-        description="Count recurring manuscript phrases in the 0doc paragraph layer.")
+        description="Count recurring manuscript phrases in the `_Docs` paragraph layer.")
     parser.add_argument("--bank", required=True, type=Path,
                         help="paras.jsonl (or a directory containing it)")
     parser.add_argument("--out", type=Path, help="markdown output path (needs --execute)")

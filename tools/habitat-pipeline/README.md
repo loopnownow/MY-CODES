@@ -15,4 +15,4 @@ Compared against MY-CODES `modules/` and `pre-submit/lxf_PP` by filename + SHA-2
 
 ## lxf_PP
 Related note parked at `pre-submit/lxf_PP/ref/code-gates/Desktop7z-habitat-pipeline-t1727u.md`
-(relative to the 0Grok workspace root).
+(relative to `{lab_root}`).

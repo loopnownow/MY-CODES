@@ -1,4 +1,4 @@
-"""Hand-curated scanner registry rows extracted from <GROK_ROOT>\\0doc (01/02/03).
+"""Hand-curated scanner registry rows extracted from <GROK_ROOT>\\_Docs (01/02/03).
 
 Rules used while reading the sources:
 - Every value is copied from the sentence quoted in the same row.
@@ -138,9 +138,9 @@ SOURCES = [
 
 
 GAPS = [
-    ["US-血吸虫DIT", "设备型号/厂家/探头频率", "03 回复称已补入 Materials and Methods，但回复信正文未给出具体型号", "取该稿最终版 Methods 或补充材料；本次 0doc 无源"],
-    ["US-NAFLD剪切波", "设备型号/探头/弹性参数", "03 仅讨论 SWE 与 MRI-PDFF 相关性，未写设备", "取原稿 Methods；本次 0doc 无源"],
-    ["US-皮肤肿瘤高频超声", "设备型号/频率", "03 回复未涉及设备", "取原稿 Methods；本次 0doc 无源"],
+    ["US-血吸虫DIT", "设备型号/厂家/探头频率", "03 回复称已补入 Materials and Methods，但回复信正文未给出具体型号", "取该稿最终版 Methods 或补充材料；本次资料库无源"],
+    ["US-NAFLD剪切波", "设备型号/探头/弹性参数", "03 仅讨论 SWE 与 MRI-PDFF 相关性，未写设备", "取原稿 Methods；本次资料库无源"],
+    ["US-皮肤肿瘤高频超声", "设备型号/频率", "03 回复未涉及设备", "取原稿 Methods；本次资料库无源"],
     ["US04-赵阳-AFLP", "超声机型/厂家", "原文只写 high-resolution ultrasound machine with a 3.5 MHz curvilinear transducer", "向作者索取机型"],
     ["CT03-鞠帅-门体分流", "增强期相参数", "02 稿末保留中文批注「外加增强ct的参数」，未给数值", "补增强期 kVp/mAs/延迟时间；01 学位论文同期研究可参照但设备不同"],
     ["CT06-金花-NSCLC", "CT 型号/厂家", "原文仅写 lung CT scanning (Erlangen, Germany)", "补型号（Siemens 仅由地址暗示，未采用）"],

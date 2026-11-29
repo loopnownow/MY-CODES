@@ -614,7 +614,7 @@ _SHEET_ALIASES = {
 
 # 结果不在 output/：QC HTML 在 ref/，Results{子项目}.html 在结局/队列子目录
 _RESULT_SKIP_DIRS = {
-    "ref", "0del", "0script", "0ref", "modules",
+    "ref", "0del", ".Del", "0script", "0ref", "modules",
     "__pycache__", ".git", "PNG", "QC",
 }
 

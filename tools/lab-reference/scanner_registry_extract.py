@@ -1,4 +1,4 @@
-"""Crawl 0doc manuscripts for imaging-scanner descriptions.
+"""Crawl `_Docs` (资料库) manuscripts for imaging-scanner descriptions.
 
 Stage --extract
     Read 05-manuscript thesis + manuscripts (.docx/.doc), dump plain text to
@@ -10,12 +10,12 @@ Stage --candidates
     For every extracted text, write {OUT}/candidates/<tier>__<name>.md holding
     (a) tables that look like scanner / parameter tables and (b) paragraphs that
     hit vendor or acquisition keywords. These files are the evidence base for the
-    hand-built registry workbook at 0doc/_library/scanner-registry/scanner-parameter-registry.xlsx (restored t1553u; see MY-SKILLS scanner-registry-digest).
+    hand-built registry workbook at `_Docs/_library/scanner-registry/scanner-parameter-registry.xlsx` (restored t1553u; see MY-SKILLS scanner-registry-digest).
 
 Source Word files were archived out of the tree on 2026-10-22: set ODOC_WORD if the
 archive root differs from the built-in default.
 
-Both stages are read-only with respect to 0doc; output goes to %TEMP%/lab-scratch (SCRATCH_ROOT overrides).
+Both stages are read-only with respect to `_Docs`; output goes to %TEMP%/lab-scratch (SCRATCH_ROOT overrides).
 """
 from __future__ import annotations
 

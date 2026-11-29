@@ -22,7 +22,7 @@ GLOSSARY_ROOT_ENV = "GLOSSARY_ROOT"
 def glossary_root() -> Path:
     value = (os.environ.get(GLOSSARY_ROOT_ENV) or "").strip()
     if not value:
-        raise SystemExit("set %s to the 0doc glossary seat (_library\\glossary)" % GLOSSARY_ROOT_ENV)
+        raise SystemExit("set %s to the `_Docs` glossary seat (_library\\glossary)" % GLOSSARY_ROOT_ENV)
     return Path(value)
 
 # SECTIONS: 八个节文件，指针页文件名 == index.csv `sections` 列的取值。

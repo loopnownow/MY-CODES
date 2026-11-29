@@ -10,7 +10,7 @@
 
 | 文件 | 作用 |
 |---|---|
-| `tidy_paths.py` | 统一根目录 / profile 环境变量 / 0del |
+| `tidy_paths.py` | 统一根目录 / profile 环境变量 / `{DEL}` |
 | `tidy_profiles.py` | lxj_AN / ssd 声明式课题配置 |
 | `tidy_io.py` | Excel 读写与规范化 |
 | `tidy_yt_rdl.py` | yt_RDL 路径与 `read_yt_cln`（非子包） |

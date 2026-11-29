@@ -30,7 +30,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import harvest_write_phrases as hw  # noqa: E402
 
 # ---------------------------------------------------------------- CONFIG
-# GLOSSARY_ROOT: env naming the 0doc glossary seat; the paragraph layer is <root>\banks\paras.jsonl (read-only).
+# GLOSSARY_ROOT: env naming the `_Docs` (资料库) glossary seat; the paragraph layer is <root>\banks\paras.jsonl (read-only).
 GLOSSARY_ROOT_ENV = "GLOSSARY_ROOT"
 BANKS_REL = Path("banks") / "paras.jsonl"
 # SKILLS_ROOT: env naming the MY-SKILLS checkout; the machine ban list lives there.
@@ -52,7 +52,7 @@ def _require_env(name: str, purpose: str) -> Path:
 def banks_path() -> Path:
     """Paragraph layer of the glossary: <GLOSSARY_ROOT>\\banks\\paras.jsonl."""
     return _require_env(GLOSSARY_ROOT_ENV,
-                        "the 0doc glossary seat that holds banks\\paras.jsonl") / BANKS_REL
+                        "the `_Docs` glossary seat that holds banks\\paras.jsonl") / BANKS_REL
 
 
 def bans_path() -> Path:

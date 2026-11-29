@@ -34,7 +34,7 @@ from openpyxl.styles import Font
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-# 算法库根（`modules` 包所在）：2026-10-23 由 0script\stats-analysis 迁入 _code。
+# 算法库根（`modules` 包所在）：2026-10-23 由旧脚本树 stats-analysis 迁入本仓 modules。
 # 环境变量 STATS_ROOT 可覆盖；与 setup_cln_only.py / impute_cln_en.py 同一口径。
 STATS_ROOT = Path(os.environ.get(
     "STATS_ROOT") or Path(__file__).resolve().parents[2])

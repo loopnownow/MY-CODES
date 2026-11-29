@@ -3,7 +3,7 @@
 """move_project.py -- 在 GROK_ROOT 的阶段夹之间搬课题，并同步控制台注册表。
 
 为什么需要它
-    控制台注册表（0doc/console.projects.json）存的是**绝对目录**；
+    控制台注册表（`_Docs/console.projects.json`）存的是**绝对目录**；
     手动 Move-Item 后 `entry.dir_ok()` 变 False，控制台 API 直接 403
     "registration stale"。本工具把「搬夹 + 重锚注册表 + 自检」做成一步。
 

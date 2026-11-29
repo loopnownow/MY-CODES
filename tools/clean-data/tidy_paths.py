@@ -161,7 +161,7 @@ def backup_to_del(
     move: bool = False,
     overwrite: bool = False,
 ) -> Optional[Path]:
-    """把文件搬到/复制到 0del。默认「仅首次备份」，已存在则原样保留。
+    """把文件搬到/复制到 `{DEL}`（`DEL_ROOT`，默认 `<lab_root>\.Del`）。默认「仅首次备份」，已存在则原样保留。
 
     与旧 `ssd/impute_ssd_dti_ivim.py` 的 ``BACKUP`` 语义一致：重复运行不会
     覆盖第一次的备份（那才是插补前的原始态）。
