@@ -95,7 +95,7 @@ def test_logistic_screen_locks_train_scale():
     assert "Radiomics Multivariate Logistic (Train — selected)" in html
     assert "Firth" not in html
     assert "1e-12" not in html
-    assert "p < 0.1" in html
+    assert "p &lt; 0.1" in html
     held = float(res.intercept)
     real_fit = radmod._fit_preprocess
 
