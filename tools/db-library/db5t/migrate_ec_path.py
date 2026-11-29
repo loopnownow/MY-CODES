@@ -5,7 +5,7 @@
 - 规则依据：MY-RULES `workspace-layout.md`「身份表与病理段」一节（`path_*` 列族 + 入表前清洗 7 条）。
   `path_*` 值域：kind=curettage/surgery/biopsy/review；on=ISO 日期；
   histology=endometrioid/serous/clear_cell/mucinous/carcinosarcoma/other；grade=1/2/3；
-  mi=0/1/2（无/浅/深）；mi_mm 毫米整数；lvsi/csi/eu=0/1；ln_pos/ln_total 枚数；lnm=0/1；
+  mi=0/1/2（0=无肌层浸润，1=浅肌层浸润，2=深肌层浸润）；mi_mm 毫米整数；lvsi/csi/eu=0/1；ln_pos/ln_total 枚数；lnm=0/1；
   figo=IA/IB/II/…；dx=TEXT≤1000（去姓名/号码/医师/日期）；other=TEXT≤200。
 - 默认 dry-run：clin 库以 `mode=ro` 打开，只在内存里算「将写入的行数 / 每类 qc 计数 /
   与既有编码列的不一致数」，一个字节都不落库。`--apply` 才写，写前 `shutil.copy2` 备份并校验
@@ -175,7 +175,7 @@ def parse_grade(t: str):
 
 
 def parse_mi3(t: str):
-    """肌层浸润三分类：0 无 / 1 浅（<1/2）/ 2 深（≥1/2 或全层）。冲突返回 (None, True)。"""
+    """肌层浸润三分类：0=无肌层浸润，1=浅肌层浸润（<1/2），2=深肌层浸润（≥1/2 或全层）。冲突返回 (None, True)。"""
     vals = []
     for cl in clauses(t):
         if '肌层' not in cl and '浸润深度' not in cl:
