@@ -1,7 +1,7 @@
 """Build the imaging-scanner registry workbook.
 
-Input : scanner_registry_rows.py (hand-curated rows, evidence quoted from `_Docs` / 资料库)
-Output: <GROK_ROOT>\\_Docs\\_library\\scanner-registry\\scanner-parameter-registry.xlsx  (restored t1553u; was briefly under templates)
+Input : scanner_registry_rows.py (hand-curated rows, evidence quoted from `{doc_root}` / 资料库)
+Output: <GROK_ROOT>\\_Library\\scanner-registry\\scanner-parameter-registry.xlsx  (restored t1553u; was briefly under templates)
 
 Every row is one sequence of one device at one centre of one study. Values are
 copied from the source sentence named in the row; nothing is inferred. Missing
@@ -25,8 +25,8 @@ from openpyxl.worksheet.table import Table, TableStyleInfo
 
 from scanner_registry_rows import COLS, DICT_ROWS, GAPS, ROWS, SOURCES
 
-OUT_DIR = Path(os.environ.get("SCANNER_REGISTRY_DIR") or Path(__file__).resolve().parents[4] / "_library" / "scanner-registry")
-OUT_XLSX = os.path.join(OUT_DIR, "scanner-parameter-registry.xlsx")  # live workbook under _library\scanner-registry
+OUT_DIR = Path(os.environ.get("SCANNER_REGISTRY_DIR") or Path(__file__).resolve().parents[4] / "_Library" / "scanner-registry")
+OUT_XLSX = os.path.join(OUT_DIR, "scanner-parameter-registry.xlsx")  # live workbook under {lib_root}\scanner-registry
 
 SEP = "||"
 HEADER_FILL = PatternFill("solid", fgColor="1F4E78")

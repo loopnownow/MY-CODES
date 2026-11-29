@@ -1,4 +1,4 @@
-"""sections_pointers.py — 从 `_library\\glossary\\index.csv` 生成各节 md 的指针表块。
+"""sections_pointers.py — 从 `{lib_root}\\glossary\\index.csv` 生成各节 md 的指针表块。
 
 运行（2026-11-02 起在本仓 `{code_stats}\\tools\\vocab-harvest\\`，不再从 {DEL} 跑）：
     python -B tools\\vocab-harvest\\sections_pointers.py            # dry-run
@@ -22,7 +22,7 @@ GLOSSARY_ROOT_ENV = "GLOSSARY_ROOT"
 def glossary_root() -> Path:
     value = (os.environ.get(GLOSSARY_ROOT_ENV) or "").strip()
     if not value:
-        raise SystemExit("set %s to the `_Docs` glossary seat (_library\\glossary)" % GLOSSARY_ROOT_ENV)
+        raise SystemExit("set %s to the `{lib_root}` glossary seat ({lib_root}\\glossary)" % GLOSSARY_ROOT_ENV)
     return Path(value)
 
 # SECTIONS: 八个节文件，指针页文件名 == index.csv `sections` 列的取值。

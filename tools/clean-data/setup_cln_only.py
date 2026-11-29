@@ -19,7 +19,7 @@ if str(_TIDY) not in sys.path:
 # ==================== CONFIG ====================
 # 历史落点在 done\；可用 WKL_UGIB_ROOT 覆盖（t1817u: 阶段夹 in-review -> reviewing）。
 # 活路径不存在时明确报错，不静默回退到已退役的 in-review（写脚本；无静默 fallback）。
-_LAB_ROOT = Path(__file__).resolve().parents[5]
+_LAB_ROOT = Path(__file__).resolve().parents[4]
 _env_proj = os.environ.get("WKL_UGIB_ROOT")
 if _env_proj:
     PROJ = Path(_env_proj)

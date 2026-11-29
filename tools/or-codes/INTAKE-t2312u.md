@@ -38,6 +38,6 @@ Public-copy edits (C1 / `test_public_path_policy.py`): lab-absolute roots rewrit
 
 ## Registry
 
-Same pattern as `tools/habitat-pipeline/INTAKE-t1727u.md`. No separate harvest LEDGER row: `_Docs/harvest/LEDGER.tsv` is the skill/rule-round ledger, not a code-intake register.
+Same pattern as `tools/habitat-pipeline/INTAKE-t1727u.md`. No separate harvest LEDGER row: `{doc_root}/harvest/LEDGER.tsv` is the skill/rule-round ledger, not a code-intake register.
 
 Source on WPS cloud was not moved or deleted.

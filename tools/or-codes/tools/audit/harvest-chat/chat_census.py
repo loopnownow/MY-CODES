@@ -2,7 +2,7 @@
 
 用途
   1) 扫 Cline sessions 下每个会话的 messages.json，出会话级 census（脱敏）；
-  2) 生成 `_Docs\\harvest\\CHAT-LEDGER.tsv`（会话级水位线台账，每次 harvest 后整表覆写）；
+  2) 生成 `{doc_root}\\harvest\\CHAT-LEDGER.tsv`（会话级水位线台账，每次 harvest 后整表覆写）；
   3) 下次 harvest 用 `--since <watermark>` 只列新记录。
 
 配置（改口径只改这里）
@@ -26,8 +26,8 @@ from pathlib import Path
 
 ROOT = Path(os.environ.get("ROOT", ""))
 ROUND = r"20261126a-chat-history"
-OUT_CENSUS = Path(r"{lab_root}\_Docs\harvest\rounds") / ROUND / "evidence" / "CHAT-CENSUS.tsv"
-OUT_LEDGER = Path(r"{lab_root}\_Docs\harvest\CHAT-LEDGER.tsv")
+OUT_CENSUS = Path(r"{doc_root}\harvest\rounds") / ROUND / "evidence" / "CHAT-CENSUS.tsv"
+OUT_LEDGER = Path(r"{doc_root}\harvest\CHAT-LEDGER.tsv")
 
 # 人工判定表（按会话 id）：class / lane / note。class 见 CLASS_VALUES。
 CLASS_OVERRIDE: dict[str, tuple[str, str, str]] = {

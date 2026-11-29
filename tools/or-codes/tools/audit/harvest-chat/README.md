@@ -5,7 +5,7 @@
 ## 作用
 
 1. 扫 `C:\Users\Administrator\.cline\data\sessions\`，出会话级 census（八类判级：`H1-harvested` / `H1-already-promoted` / `H2-no-harvest` / `H3-live-dep` / `H4-project` / `redline-phi` / `harvest-op` / `new`）；
-2. 整表**覆写** `{lab_root}\_Docs\harvest\CHAT-LEDGER.tsv`（水位线唯一载体，不追加）；
+2. 整表**覆写** `{doc_root}\harvest\CHAT-LEDGER.tsv`（水位线唯一载体，不追加）；
 3. `--since <session_id>` 只列水位线之后启动的会话。
 
 ## 用法
@@ -17,7 +17,7 @@ python -B {or_codes}\tools\audit\harvest-chat\chat_census.py --since <session_id
 ```
 
 - `--mark`：把该会话标 `watermark=Y`；不给则取最新非 `harvest-op` 会话。
-- 输出：`<轮次>\evidence\CHAT-CENSUS.tsv`（全字段）+ `_Docs\harvest\CHAT-LEDGER.tsv`（台账 11 列）。
+- 输出：`<轮次>\evidence\CHAT-CENSUS.tsv`（全字段）+ `{doc_root}\harvest\CHAT-LEDGER.tsv`（台账 11 列）。
 
 ## 配置（脚本顶部）
 

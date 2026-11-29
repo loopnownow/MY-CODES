@@ -1,4 +1,4 @@
-"""Hand-curated scanner registry rows extracted from <GROK_ROOT>\\_Docs (01/02/03).
+"""Hand-curated scanner registry rows extracted from <GROK_ROOT>\\_Library (01/02/03).
 
 Rules used while reading the sources:
 - Every value is copied from the sentence quoted in the same row.

@@ -3,11 +3,11 @@
 sync_modules.py — 各项目只留 settings.py + console，算法一律用 modules。
 
 用法:
-  python _Docs/GitHub/MY-CODES/tools/sync/sync_modules.py            # dry-run (all stage roots; ZERAD_ROOT/ORAD_ROOT = one root)
-  python _Docs/GitHub/MY-CODES/tools/sync/sync_modules.py --apply
-  python _Docs/GitHub/MY-CODES/tools/sync/sync_modules.py --check
-  python _Docs/GitHub/MY-CODES/tools/sync/sync_modules.py --keys
-  python _Docs/GitHub/MY-CODES/tools/sync/sync_modules.py --check
+  python _GitHub/MY-CODES/tools/sync/sync_modules.py            # dry-run (all stage roots; ZERAD_ROOT/ORAD_ROOT = one root)
+  python _GitHub/MY-CODES/tools/sync/sync_modules.py --apply
+  python _GitHub/MY-CODES/tools/sync/sync_modules.py --check
+  python _GitHub/MY-CODES/tools/sync/sync_modules.py --keys
+  python _GitHub/MY-CODES/tools/sync/sync_modules.py --check
 """
 from __future__ import annotations
 

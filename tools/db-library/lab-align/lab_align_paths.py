@@ -3,10 +3,10 @@
 
 Overrides:
   DB5T_RAW / LAB_ALIGN_DB_ROOT   — `_DataBase` root (same meaning as db5t.paths.RAW)
-  LAB_REF_RANGES / LAB_ALIGN_KB  — `_library/lab-ref-ranges` directory
+  LAB_REF_RANGES / LAB_ALIGN_KB  — `{lib_root}\\lab-ref-ranges` directory
 
 If unset, reuse `db5t.paths.RAW` and derive the lab-ref-ranges seat as
-`<raw-parent>/_Docs/_library/lab-ref-ranges`.
+`<raw-parent>/_Library/lab-ref-ranges`.
 """
 from __future__ import annotations
 
@@ -33,4 +33,4 @@ def lab_ref_ranges() -> Path:
     env = os.environ.get("LAB_REF_RANGES") or os.environ.get("LAB_ALIGN_KB")
     if env:
         return Path(env)
-    return database_root().resolve().parent / "_Docs" / "_library" / "lab-ref-ranges"
+    return database_root().resolve().parent / "_Library" / "lab-ref-ranges"

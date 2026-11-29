@@ -31,7 +31,7 @@
 | `setup_cln_only.py` | clin-only ID + settings.ini（默认 wkl_UGIB） |
 | `_selftest/` | 旧→新等价性夹具（测试用，非课题子工程） |
 
-统计/验证 CLI 在算法库主库 **`%GROK_ROOT%\_Docs\GitHub\MY-CODES\model-validation\`**（`compare_val_modes.py`、`downsample_train.py`），见该目录 `README.md`。算法包本体 `%GROK_ROOT%\_Docs\GitHub\MY-CODES\modules\`（2026-10-25 起 `_code` 副本退役）。
+统计/验证 CLI 在算法库主库 **`%GROK_ROOT%\_GitHub\MY-CODES\model-validation\`**（`compare_val_modes.py`、`downsample_train.py`），见该目录 `README.md`。算法包本体 `%GROK_ROOT%\_GitHub\MY-CODES\modules\`（2026-10-25 起 `_code` 副本退役）。
 
 病历 / HIS 抽取脚本在 `..\clinical-data-extraction\`。
 
@@ -41,29 +41,29 @@
 
 ```bat
 set PYTHONDONTWRITEBYTECODE=1
-set PYTHONPATH=%GROK_ROOT%\_Docs\GitHub\MY-CODES\tools\clean-data
+set PYTHONPATH=%GROK_ROOT%\_GitHub\MY-CODES\tools\clean-data
 
 :: ── lxj_AN / SSD 主链 ──
-python %GROK_ROOT%\_Docs\GitHub\MY-CODES\tools\clean-data\tidy_merge.py    --profile lxj_AN
-python %GROK_ROOT%\_Docs\GitHub\MY-CODES\tools\clean-data\tidy_complete.py --profile lxj_AN
-python %GROK_ROOT%\_Docs\GitHub\MY-CODES\tools\clean-data\tidy_verify.py   --profile lxj_AN
-python %GROK_ROOT%\_Docs\GitHub\MY-CODES\tools\clean-data\tidy_complete.py --profile lxj_AN --layout cln-rad-qc
+python %GROK_ROOT%\_GitHub\MY-CODES\tools\clean-data\tidy_merge.py    --profile lxj_AN
+python %GROK_ROOT%\_GitHub\MY-CODES\tools\clean-data\tidy_complete.py --profile lxj_AN
+python %GROK_ROOT%\_GitHub\MY-CODES\tools\clean-data\tidy_verify.py   --profile lxj_AN
+python %GROK_ROOT%\_GitHub\MY-CODES\tools\clean-data\tidy_complete.py --profile lxj_AN --layout cln-rad-qc
 
-python %GROK_ROOT%\_Docs\GitHub\MY-CODES\tools\clean-data\tidy_merge.py    --profile ssd
-python %GROK_ROOT%\_Docs\GitHub\MY-CODES\tools\clean-data\tidy_complete.py --profile ssd --strategy paper_fill
-python %GROK_ROOT%\_Docs\GitHub\MY-CODES\tools\clean-data\tidy_verify.py   --profile ssd
-python %GROK_ROOT%\_Docs\GitHub\MY-CODES\tools\clean-data\tidy_complete.py --profile ssd --strategy impute
-python %GROK_ROOT%\_Docs\GitHub\MY-CODES\tools\clean-data\tidy_split.py
+python %GROK_ROOT%\_GitHub\MY-CODES\tools\clean-data\tidy_merge.py    --profile ssd
+python %GROK_ROOT%\_GitHub\MY-CODES\tools\clean-data\tidy_complete.py --profile ssd --strategy paper_fill
+python %GROK_ROOT%\_GitHub\MY-CODES\tools\clean-data\tidy_verify.py   --profile ssd
+python %GROK_ROOT%\_GitHub\MY-CODES\tools\clean-data\tidy_complete.py --profile ssd --strategy impute
+python %GROK_ROOT%\_GitHub\MY-CODES\tools\clean-data\tidy_split.py
 
 :: ── yt_RDL（路径：YT_RDL_ROOT / tidy_yt_rdl）──
-python %GROK_ROOT%\_Docs\GitHub\MY-CODES\tools\clean-data\extract_discharge.py
-python %GROK_ROOT%\_Docs\GitHub\MY-CODES\tools\clean-data\screen_liposarcoma.py
-python %GROK_ROOT%\_Docs\GitHub\MY-CODES\tools\clean-data\screen_liposarcoma.py --audit
-python %GROK_ROOT%\_Docs\GitHub\MY-CODES\tools\clean-data\enrich_candidate_clinical.py
-python %GROK_ROOT%\_Docs\GitHub\MY-CODES\tools\clean-data\followup_recurrence.py
-python %GROK_ROOT%\_Docs\GitHub\MY-CODES\tools\clean-data\fill_cln_followup.py --out <副本.xlsx>
-python %GROK_ROOT%\_Docs\GitHub\MY-CODES\tools\clean-data\fill_cln_followup.py --mrn
-python %GROK_ROOT%\_Docs\GitHub\MY-CODES\tools\clean-data\fill_cln_from_discharge.py --validate
+python %GROK_ROOT%\_GitHub\MY-CODES\tools\clean-data\extract_discharge.py
+python %GROK_ROOT%\_GitHub\MY-CODES\tools\clean-data\screen_liposarcoma.py
+python %GROK_ROOT%\_GitHub\MY-CODES\tools\clean-data\screen_liposarcoma.py --audit
+python %GROK_ROOT%\_GitHub\MY-CODES\tools\clean-data\enrich_candidate_clinical.py
+python %GROK_ROOT%\_GitHub\MY-CODES\tools\clean-data\followup_recurrence.py
+python %GROK_ROOT%\_GitHub\MY-CODES\tools\clean-data\fill_cln_followup.py --out <副本.xlsx>
+python %GROK_ROOT%\_GitHub\MY-CODES\tools\clean-data\fill_cln_followup.py --mrn
+python %GROK_ROOT%\_GitHub\MY-CODES\tools\clean-data\fill_cln_from_discharge.py --validate
 ```
 
 每个脚本 `--help` 可看全部参数。路径类参数优先环境变量，其次文件顶部 CONFIG。
@@ -128,4 +128,4 @@ ORAD_ROOT = ZERAD_ROOT → ORAD_ROOT → MS_ORAD_ROOT → %GROK_ROOT%\drafting�
 ## 已知注意
 
 * `tidy_verify --profile lxj_AN` 默认始终返回 0；加 `--fail-on-diff` 才在失败时返回 1。
-* 统计脚本不在本目录：见 `%GROK_ROOT%\_Docs\GitHub\MY-CODES\model-validation\`。
+* 统计脚本不在本目录：见 `%GROK_ROOT%\_GitHub\MY-CODES\model-validation\`。

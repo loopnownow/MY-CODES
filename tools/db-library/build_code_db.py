@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """按家族 + 短码建 SQLite 库：<db-root>\\<family>\\_PHI\\<family>db
 
-新口径（2026-11-16family 起，见 _Docs\\GitHub\\MY-RULES\\db-library 专题）：
+新口径（2026-11-16family 起，见 _GitHub\\MY-RULES\\db-library 专题）：
 - 表格入 <family>/_PHI/<family>db；_PHI 内只放库 + 目录说明.md
 - 压缩档只在 <family>/__zip/（层级 ≤2，ethics/thesis 打平为 <slug>__<name>）
 - 档内表格：`--share-archives` 解到 staging 后入库，

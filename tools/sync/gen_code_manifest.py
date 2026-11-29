@@ -4,7 +4,7 @@
 口径：`git ls-files`（tracked 文件，含已 staged 的新文件），排除清单自身。
 字节/哈希取 **git index blob**（`git cat-file blob :<rel>`），不是工作树磁盘字节：
 这样 `.gitattributes` 的 eol 转换（CRLF/LF）与跨机器 checkout 都不会让清单漂移。
-输出写到仓根 `CODE-MANIFEST.tsv`，供 `_Docs/test/structure_check.py` 的 S8 真对账。
+输出写到仓根 `CODE-MANIFEST.tsv`，供 `{doc_root}/test/structure_check.py` 的 S8 真对账。
 
 用法：
   python -B tools/sync/gen_code_manifest.py          # 重新生成并写盘

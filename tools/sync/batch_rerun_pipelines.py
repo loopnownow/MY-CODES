@@ -2,9 +2,9 @@
 """
 顺序重跑各阶段目录（drafting/pre-submit/…）下课题的 pipeline（ref/settings.ini，--no-overlay）。
 
-  python _Docs/GitHub/MY-CODES/tools/sync/batch_rerun_pipelines.py
-  python _Docs/GitHub/MY-CODES/tools/sync/batch_rerun_pipelines.py --only lya_CTA,dll_OV
-  python _Docs/GitHub/MY-CODES/tools/sync/batch_rerun_pipelines.py --resume
+  python _GitHub/MY-CODES/tools/sync/batch_rerun_pipelines.py
+  python _GitHub/MY-CODES/tools/sync/batch_rerun_pipelines.py --only lya_CTA,dll_OV
+  python _GitHub/MY-CODES/tools/sync/batch_rerun_pipelines.py --resume
 
 断点：.Del/harvested/batch_rerun_status.json 里 status=ok 的课题 --resume 会跳过。
 算法库由各课题 ref/settings.ini 的 MODULES_DIR 决定（modules/__init__.py 读取）。

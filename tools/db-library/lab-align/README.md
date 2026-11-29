@@ -1,6 +1,6 @@
 # lab-align
 
-只读化验列对齐：把各子库 `clin` 列对照 `_library\lab-ref-ranges` 的 canonical 与单位，做命名缺口、单位混装扫描和参考区间软检查。不写库、不写 `dict`、不改 `qc`、不并入 gates。
+只读化验列对齐：把各子库 `clin` 列对照 `{lib_root}\lab-ref-ranges` 的 canonical 与单位，做命名缺口、单位混装扫描和参考区间软检查。不写库、不写 `dict`、不改 `qc`、不并入 gates。
 
 ## Scripts
 
@@ -20,7 +20,7 @@ python -B <repo>/tools/db-library/lab-align/range_soft_check.py
 python -B <repo>/tools/db-library/lab-align/make_deliverables.py
 ```
 
-路径由 `lab_align_paths.py` 解析。默认复用 `db5t.paths.RAW`，并把参考区间席推导为 `<raw 的上一级>/_Docs/_library/lab-ref-ranges`。覆盖方式：
+路径由 `lab_align_paths.py` 解析。默认复用 `db5t.paths.RAW`，并把参考区间席推导为 `<raw 的上一级>/{lib_root}/lab-ref-ranges`。覆盖方式：
 
 - `DB5T_RAW` 或 `LAB_ALIGN_DB_ROOT`：`_DataBase` 根
 - `LAB_REF_RANGES` 或 `LAB_ALIGN_KB`：lab-ref-ranges 目录
