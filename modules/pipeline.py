@@ -37,6 +37,57 @@ import statsmodels.api as sm
 
 from modules import config as cfg
 
+from modules.config.ini_io import project_pipeline_dir
+from modules.config.blocks import (
+    active_blocks,
+    combined_block_names,
+    combined_mode,
+    skipped_blocks,
+)
+from modules.stats import data_io
+from modules.stats import clinical as clin_select
+from modules.stats import radiomics
+from modules.stats.curves_roc import plot_roc
+from modules.stats.correlation import (
+    check_correlation,
+    clear_selected_heatmap,
+    expand_corr_predictors,
+    expand_heatmap_columns,
+    group_row_mask,
+    heatmap_wanted,
+    run_correlation,
+    select_heatmap_frames,
+    take_group_rows,
+    take_group_values,
+)
+from modules.stats.report import generate_results_html
+from modules.stats.models import build_nomogram
+from modules.stats.curves_calibration import plot_calibration
+from modules.stats.curves_dca import plot_dca
+from modules.stats.nri_cir import (
+    chord_sector_labels,
+    cir_plot,
+    idi_from_probs,
+    nri,
+    nri_from_probs,
+    plot_idi,
+)
+from modules.stats.curves_survival import plot_survival_bundle
+from modules.stats import advanced as advanced_stats
+from modules.stats import selectors
+from modules.stats.false_class import (
+    compute_false_class,
+    print_false_classification,
+    save_false_classification_xlsx,
+)
+from modules.stats.val_mode import (
+    resolve_val_mode,
+    val_mode_label,
+    refit_clinical_prob,
+    refit_radscore_ols,
+    refit_combined_prob,
+)
+
 
 class _TeeTextIO(io.TextIOBase):
     """同时写入控制台与日志文件（UTF-8），避免 PowerShell Tee-Object 中文乱码。"""
@@ -92,7 +143,6 @@ def _configure_stdio_utf8() -> None:
 
 def _default_run_log_path() -> str:
     """Default run log: <project>/ref/pipeline/pipeline_run.log (layout SSOT)."""
-    from modules.config.ini_io import project_pipeline_dir
     try:
         return str(project_pipeline_dir() / "pipeline_run.log")
     except OSError as e:
@@ -115,55 +165,6 @@ def _attach_run_log(log_path: str) -> TextIO:
     sys.stderr = _TeeTextIO(sys.__stderr__, log_f)  # type: ignore[assignment]
     print(f"  ◆ Run log (UTF-8): {log_path}", flush=True)
     return log_f
-from modules.stats import data_io
-from modules.stats import clinical as clin_select
-from modules.stats import radiomics
-from modules.stats.curves_roc import plot_roc
-from modules.stats.correlation import (
-    check_correlation,
-    clear_selected_heatmap,
-    expand_corr_predictors,
-    expand_heatmap_columns,
-    group_row_mask,
-    heatmap_wanted,
-    run_correlation,
-    select_heatmap_frames,
-    take_group_rows,
-    take_group_values,
-)
-from modules.stats.report import generate_results_html
-from modules.stats.models import build_nomogram
-from modules.stats.curves_calibration import plot_calibration
-from modules.stats.curves_dca import plot_dca
-from modules.stats.nri_cir import (
-    chord_sector_labels,
-    cir_plot,
-    idi_from_probs,
-    nri,
-    nri_from_probs,
-    plot_idi,
-)
-from modules.stats.curves_survival import plot_survival_bundle
-from modules.stats import advanced as advanced_stats
-from modules.stats import selectors
-from modules.config.blocks import (
-    active_blocks,
-    combined_block_names,
-    combined_mode,
-    skipped_blocks,
-)
-from modules.stats.false_class import (
-    compute_false_class,
-    print_false_classification,
-    save_false_classification_xlsx,
-)
-from modules.stats.val_mode import (
-    resolve_val_mode,
-    val_mode_label,
-    refit_clinical_prob,
-    refit_radscore_ols,
-    refit_combined_prob,
-)
 
 
 # ═════════════════════════════════════════════════════════════════
@@ -644,9 +645,9 @@ def run_pipeline(input_file: Optional[str] = None) -> None:
     if base_clin is not None and base_grp is not None and len(base_clin) and len(base_grp):
         # 选两组时建模队列已筛成阳/阴；总表仍用筛前全水平。
         # ≥3 个原始水平时一律 ANOVA + Fisher LSD，不看选两组 / 全部组 / 全部两两。
-        from modules.stats.clinical import _build_table1_by_groups
+        from modules.stats.clinical import build_table1_by_groups
         n_levels = len({str(x).strip() for x in base_grp if str(x).strip() and str(x).strip().lower() != "nan"})
-        tbl_all = _build_table1_by_groups(base_clin, base_grp)
+        tbl_all = build_table1_by_groups(base_clin, base_grp)
         print(
             f"  总表: {len(tbl_all)} rows  levels={sorted(set(map(str, base_grp)))}  "
             f"pairwise={'ANOVA+LSD' if n_levels >= 3 else 'off'}"
@@ -1145,9 +1146,8 @@ def run_pipeline(input_file: Optional[str] = None) -> None:
             return p_tr, p_te
 
         # 临床分数口径：入选变量一律原始尺度 OLS（开关已取消）。
-        _clin_linear = True
         _clin_ols = None
-        if _clin_linear and res_train["clin"].model is not None and len(train_clin_feat):
+        if res_train["clin"].model is not None and len(train_clin_feat):
             with run_status.guard("clinical_ols"):
                 _Xo = data.train.clin[train_clin_feat].apply(pd.to_numeric, errors="coerce")
                 _yo = np.asarray(data.train.label, dtype=float)
@@ -2001,7 +2001,7 @@ def run_pipeline(input_file: Optional[str] = None) -> None:
                         continue
                     params = getattr(g, "preprocess", None)
                     if params:
-                        scaled = radiomics._apply_preprocess(
+                        scaled = radiomics.apply_preprocess(
                             data.train.rad.drop(columns=["Name"], errors="ignore"),
                             params,
                         )
@@ -2019,7 +2019,7 @@ def run_pipeline(input_file: Optional[str] = None) -> None:
                     if rad_use_cols:
                         params = getattr(res_train["rad"], "preprocess", None)
                         if params:
-                            scaled = radiomics._apply_preprocess(
+                            scaled = radiomics.apply_preprocess(
                                 data.train.rad.drop(columns=["Name"], errors="ignore"),
                                 params,
                             )
@@ -2066,7 +2066,6 @@ def run_pipeline(input_file: Optional[str] = None) -> None:
     print(f"  Clinical features — Train: {len(res_train['clin'].features)} "
           f"(ROC clin mv p<{getattr(cfg, 'ROC_MV_P_THRESHOLD', 0.05)}: {roc_clin_feats})")
     print(f"  VAL_MODE={val_mode}  ({val_mode_label(val_mode)})")
-    import os
     print(f"  Output: {os.path.abspath(cfg.OUT_DIR)}/")
     print("=" * 70 + "\n")
 
@@ -2180,7 +2179,6 @@ def _subgroup_eval_mode() -> bool:
 
 def _subgroup_val_mode() -> str:
     """亚组切点：只用 SUBGROUP_VAL_MODE，不跟随内部验证。"""
-    from modules.stats.val_mode import resolve_val_mode
     raw = str(getattr(cfg, "SUBGROUP_VAL_MODE", "") or "").strip()
     return resolve_val_mode(raw or "apply_formula")
 
@@ -2190,7 +2188,6 @@ def _external_val_mode() -> str:
 
     空白默认 lock_threshold（独立外验）；refit 须显式配置，且不得当作独立验证。
     """
-    from modules.stats.val_mode import resolve_val_mode
     raw = str(getattr(cfg, "EXTERNAL_VAL_MODE", "") or "").strip()
     return resolve_val_mode(raw or "lock_threshold")
 

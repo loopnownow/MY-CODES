@@ -1477,12 +1477,12 @@ def _multigroup_split_tables(data):
 
     if len(_levels(tr_g) | _levels(te_g)) < 3:
         return None
-    from modules.stats.clinical import _build_table1_by_groups
+    from modules.stats.clinical import build_table1_by_groups
 
     def _one(frame, grp):
         if frame is None or grp is None or len(_levels(grp)) < 2:
             return None
-        built = _build_table1_by_groups(frame, grp)
+        built = build_table1_by_groups(frame, grp)
 
         class _Bag:
             table1 = built

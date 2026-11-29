@@ -420,7 +420,7 @@ MULTI_GROUP_P_NOTE = (
 )
 
 
-def _build_table1_by_groups(
+def build_table1_by_groups(
     clin: pd.DataFrame,
     group: pd.Series,
     include_vs: bool = False,
@@ -620,6 +620,8 @@ def _build_table1_by_groups(
     return tbl[[c for c in col_order if c in tbl.columns]]
 
 
+
+_build_table1_by_groups = build_table1_by_groups
 def _header_stem(col: str) -> str:
     m = re.match(r"^(.+)=(\d+)$", str(col).strip())
     return m.group(1).strip() if m else str(col).strip()

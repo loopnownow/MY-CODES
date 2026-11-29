@@ -82,7 +82,6 @@ ignore = ["E501"]
 
 [tool.ruff.lint.per-file-ignores]
 # E402: 入口脚本先注入 sys.path / 设环境变量，再 import 本地模块
-"modules/pipeline.py" = ["E402"]
 "modules/console/console.py" = ["E402"]
 "model-validation/compare_val_modes.py" = ["E402"]
 "modules/tests/test_docx_extract.py" = ["E402"]

@@ -179,7 +179,7 @@ def _fit_preprocess(
     return X, params
 
 
-def _apply_preprocess(full_rad: pd.DataFrame, params: dict) -> pd.DataFrame:
+def apply_preprocess(full_rad: pd.DataFrame, params: dict) -> pd.DataFrame:
     """Apply fold-train / final-train preprocess params; never re-estimate.
 
     Uses the stored medians/means/stds, so RAD_NORMALIZE=False params
@@ -195,6 +195,8 @@ def _apply_preprocess(full_rad: pd.DataFrame, params: dict) -> pd.DataFrame:
 
 
 
+
+_apply_preprocess = apply_preprocess
 def _normalize_feature_source(source: str) -> str:
     """Map config aliases → canonical token: fbn_32 | fbs_16 | both."""
     s = str(source or "both").strip().lower()
