@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""把解包后的 Word 目录打回修订稿。作者记为 A。
+"""把解包后的 Word 目录打回修订稿。作者须显式传入执行席展示名（不得默认 A）。
 
 三个课题里的 ``_pack.py``（wky_OEM、wxt_SSD、zyp_EAOC）是同一段代码，
 只是路径不同，已收成这一支。
@@ -10,7 +10,7 @@
 
     set PACK_DOCX_OFFICE_DIR=<含 pack.py 的目录>
     python -B tools\\revise\\pack_docx.py ^
-        --unpacked <解包目录> --original <原docx> --dest <修订稿.docx>
+        --unpacked <解包目录> --original <原docx> --dest <修订稿.docx> --author <seat>
 """
 from __future__ import annotations
 
@@ -40,18 +40,32 @@ from pack import pack  # noqa: E402
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Pack an unpacked docx; author A.")
+    ap = argparse.ArgumentParser(
+        description="Pack an unpacked docx; --author is the executing seat name."
+    )
     ap.add_argument("--unpacked", required=True)
     ap.add_argument("--original", required=True)
     ap.add_argument("--dest", required=True)
+    ap.add_argument(
+        "--author",
+        required=True,
+        help=(
+            "Executing-seat display name for new revisions "
+            "(Aitor/Bai/Loopnow/Aitee/Victor/Lee, or DSH/Cline). "
+            "A is the owner only."
+        ),
+    )
     args = ap.parse_args()
+    author = args.author.strip()
+    if not author:
+        raise SystemExit("--author is required (no default; A is the owner only)")
     dest = Path(args.dest)
     tmp = dest.with_name(dest.stem + ".tmp.docx")
     _, msg = pack(
         args.unpacked,
         str(tmp),
         original_file=args.original,
-        infer_author_func=lambda _u, _o: "A",
+        infer_author_func=lambda _u, _o: author,
     )
     print(msg)
     shutil.copy2(tmp, dest)

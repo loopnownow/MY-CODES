@@ -3,7 +3,7 @@
 Validates with auto-repair, condenses XML formatting, and writes the file.
 
 Usage:
-    python pack.py <input_directory> <output_file> [--original <file>] [--validate true|false]
+    python pack.py <input_directory> <output_file> [--original <file>] [--author <seat>] [--validate true|false]
 
 Example:
     python pack.py unpacked/ output.docx --original input.docx
@@ -28,6 +28,7 @@ def pack(
     original_file: str | None = None,
     validate: bool = True,
     infer_author_func=None,
+    author: str | None = None,
 ) -> tuple[None, str]:
     input_dir = Path(input_directory)
     output_path = Path(output_file)
@@ -43,7 +44,7 @@ def pack(
         original_path = Path(original_file)
         if original_path.exists():
             success, output = _run_validation(
-                input_dir, original_path, suffix, infer_author_func
+                input_dir, original_path, suffix, infer_author_func, author=author
             )
             if output:
                 print(output)
@@ -72,16 +73,25 @@ def _run_validation(
     original_file: Path,
     suffix: str,
     infer_author_func=None,
+    author: str | None = None,
 ) -> tuple[bool, str | None]:
     output_lines = []
     validators = []
 
-    author = "A"  # lab author field; see MY-RULES My rule.md §3 交付与清理 (Word 版式)
+    resolved = author.strip() if isinstance(author, str) and author.strip() else None
     if infer_author_func:
         try:
-            author = infer_author_func(unpacked_dir, original_file)
+            inferred = infer_author_func(unpacked_dir, original_file)
         except ValueError as e:
-            print(f"Warning: {e} Using default author 'A'.", file=sys.stderr)
+            return False, f"Error: could not infer author: {e}"
+        if inferred and str(inferred).strip():
+            resolved = str(inferred).strip()
+    if not resolved:
+        return False, (
+            "Error: author is required for a redlining pass "
+            "(no default; A is the owner only)"
+        )
+    author = resolved
 
     validators = [
         DOCXSchemaValidator(unpacked_dir, original_file),
@@ -143,13 +153,30 @@ if __name__ == "__main__":
         metavar="true|false",
         help="Run validation with auto-repair (default: true)",
     )
+    parser.add_argument(
+        "--author",
+        default=None,
+        help=(
+            "Author whose new revisions are expected. Required when "
+            "--original is set and validation is on. Use the executing "
+            "seat name or DSH/Cline; A is the owner only. No default."
+        ),
+    )
     args = parser.parse_args()
+    if args.original and args.validate and not (
+        args.author and str(args.author).strip()
+    ):
+        parser.error(
+            "--author is required when --original is set and validation is on "
+            "(no default; A is the owner only)"
+        )
 
     _, message = pack(
         args.input_directory,
         args.output_file,
         original_file=args.original,
         validate=args.validate,
+        author=(args.author.strip() if args.author else None),
     )
     print(message)
 

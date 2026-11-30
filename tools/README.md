@@ -17,7 +17,7 @@
 | `revise/` | 回修包打包 | `pack_docx.py` |
 | `templates/` | 软编码 + dry-run 模板 | `soft_code_template.py` |
 | `orchestrator/` | 00 层 QC 子检查：AI-tell 风格 linter（G-05） | `style_lint.py`；需 `SKILLS_ROOT`（读技能树的 `ban-terms.yaml`） |
-| `office/` | Word 修订机制：`unpack` / `validate` / `pack` + `helpers/` + `validators/`（Anthropic，见 `LICENSE.txt`） | `validate.py --original <pre-edit.docx> --author A` 是硬门；契约在 `{SKILLS}\06_review\base\track-changes\MODULE.md` |
+| `office/` | Word 修订机制：`unpack` / `validate` / `pack` + `helpers/` + `validators/`（Anthropic，见 `LICENSE.txt`） | `validate.py --original <pre-edit.docx> --author <executing-seat-name>` 是硬门；契约在 `{SKILLS}\06_review\base\track-changes\MODULE.md` |
 | `verify-refs/` | 引用核验与 BibTeX：OpenAlex / PubMed / Scholar 检索、元数据抽取、格式化、核验、撤稿扫描 | `_common.py` + 8 个 CLI；上游 MIT 见 `LICENSE_NOTE.txt`；联网脚本过网络闸（见下节） |
 | `lit-fulltext/` | OA 全文批量取回（Unpaywall / PMC / EuropePMC / OpenAlex / Crossref / arXiv） | `fetch.py`；付费墙只写 `manual_needed.txt`；`LICENSE_NOTE.txt` 记上游 |
 | `manuscript-qc/` | 稿面 QC 检测器：改写保真（数字/引用不漂移）与句长多样性 | `check_rewrite_fidelity.py`、`check_sentence_variety.py`；离线、stdlib |

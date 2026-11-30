@@ -2,11 +2,14 @@
 Validate a .docx for tracked changes.
 
 Usage:
-    python validate.py <path> --original <original.docx> [--author A] [--auto-repair]
+    python validate.py <path> --original <original.docx> --author <seat> [--auto-repair]
 
 `<path>` is either an unpacked directory or a packed .docx. With `--original` the
 redlining check runs: every text difference between the two must be wrapped in a
-`w:ins` / `w:del` revision, so a silent overwrite fails. Without `--original` only
+`w:ins` / `w:del` revision by `--author`, so a silent overwrite fails. `--author` is
+required with `--original` and must be the executing seat name (or `DSH` / `Cline`);
+there is no default, and `A` is the owner only. Pre-existing revisions or comments by
+`A`, `Adm`, or other seat names already present in both files are allowed. Without `--original` only
 the structural checks run (well-formed XML, namespaces, unique IDs, relationship
 targets, whitespace preservation, comment markers).
 
@@ -51,10 +54,21 @@ def main():
     )
     parser.add_argument(
         "--author",
-        default="A",
-        help="Author name whose revisions are expected (default: A, the lab author field)",
+        default=None,
+        help=(
+            "Author whose new revisions are expected. Required with --original. "
+            "Use the executing seat name (Aitor/Bai/Loopnow/Aitee/Victor/Lee) or "
+            "DSH/Cline; A is the owner only. No default."
+        ),
     )
     args = parser.parse_args()
+    if args.original and not (args.author and str(args.author).strip()):
+        parser.error(
+            "--author is required when --original is set "
+            "(no default; A is the owner only)"
+        )
+    if args.author:
+        args.author = str(args.author).strip()
 
     path = Path(args.path)
     assert path.exists(), f"Error: {path} does not exist"
