@@ -636,12 +636,16 @@ def _row_excluded_mask(
 def _skip_nonfeature_cols(df: pd.DataFrame) -> List[str]:
     """SKIP 列表 + 临床 ID + 展示姓名，避免进模型。"""
     skip = [str(c) for c in (getattr(cfg, "SKIP_CLIN_FEATURES", None) or [])]
+    # Name / PatientName are skipped as name columns, not because
+    # LABEL_COL used to default to Name.
     extra = [
         _cfg_col("CLIN_ID_COL", "PatientID"),
         resolve_label_col(df.columns),
         _cfg_col("SPLIT_COL"),
-        "Patient_ID", "patient_id",
-        "Name", "name", "Group",
+        "Patient_ID", "patient_id", "PatientId", "Pateint_ID",
+        "PatientName", "Name", "name",
+        "StudyDate",
+        "Group",
     ]
     out: List[str] = []
     seen = set()
