@@ -11,11 +11,12 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
-import nibabel as nib
 import numpy as np
 import pytest
 
 from modules.imaging import ants_backend
+
+nib = pytest.importorskip("nibabel")
 
 
 class FakeImage:
