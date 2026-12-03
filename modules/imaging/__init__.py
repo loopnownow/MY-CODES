@@ -3,7 +3,7 @@
 The package is imported as ``modules.imaging`` with the repository root on
 ``PYTHONPATH``.  The chain runs in Python: ANTsPy for segmentation and
 normalization, nibabel/scipy/statsmodels for preprocessing, metrics, inference
-and reports.  The legacy MATLAB/CAT12 scripts are reference only.
+and reports.  The legacy MATLAB/CAT12 scripts were parked in {DEL} (t2651u) and are no longer in the checkout.
 """
 
 from . import defaults
