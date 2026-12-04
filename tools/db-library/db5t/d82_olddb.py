@@ -3,7 +3,7 @@
 """D82 认旧库：把「只剩占位符 / 自由文本」的 clin 债写成熟「旧库迁移」句。
 
 依据（2026-11-27 主人裁定，rules workspace-layout「clin 可追口径」）：
-- 家族确有一份迁移前旧库快照（`_work\\<batch>\\ledger8\\backup\\20261124-181106\\<FAM>db`）；
+- 家族曾有一份迁移前旧库快照（`20261124-181106/<FAM>db`，2026-12-04 按主人指示搬出退役）；
 - 该列来源只能是占位词（`源表` / `source` / `旧库` / `blob` / 自由文本），不含具体工作簿名；
 - 写入句：`派生：旧库迁移——家族自 <FAM>db@2026-11-24 迁入，列级原件未登记（待回原件核对）`。
   d82.PAT_DERIVED_OLDDB 认这个形态，clin 只报数不记债。
@@ -27,7 +27,10 @@ import d82 as D82  # noqa: E402
 
 ROOT = Path(os.environ.get('DB5T_ROOT') or r'D:\MyProjects\_DataBase')
 WORK = Path(os.environ.get('D82_WORK') or r'D:\MyProjects\_DataBase\_lab\db-runtime\db5t\_work')
-SNAP = Path(os.environ.get('D82_SNAP') or r'D:\MyProjects\_DataBase\_lab\db-runtime\db5t\snapshots\20261124-181106')
+# 2026-12-04：旧库快照已按主人指示搬出原默认位置（见 .Del 搬迁台账），
+# 且 {DEL} 内不得留写死活路径（MY-RULES zone-del.md 第 25 行），故不再给硬编码缺省值。
+# 认旧库能力改为显式指定：D82_SNAP=<快照目录>；缺省不设即不认旧库，并响亮报错（不静默跳过）。
+SNAP = Path(os.environ['D82_SNAP']) if os.environ.get('D82_SNAP') else None
 SNAP_DATE = '2026-11-24'
 BACKUP_DIR = WORK / 'd82_olddb_bak'
 PLAN_CSV = WORK / 'd82_olddb_plan.csv'
@@ -118,6 +121,12 @@ def main(argv=None):
     a = ap.parse_args(argv)
     if not a.all and not a.db:
         raise SystemExit('给 --all 或 --db <家族目录>')
+    if SNAP is None:
+        raise SystemExit(
+            '旧库快照未指定：认旧库能力自 2026-12-04 起需显式给出快照目录（缺省活路径已按\n'
+            '  MY-RULES zone-del.md 第 25 行退役，不得落 {DEL}）。\n'
+            '  如需认旧库：D82_SNAP=<快照目录> python -B d82_olddb.py --all\n'
+            '  不设 D82_SNAP 即停止认旧库，不会静默跳过 31 家族。')
     targets = families() if a.all else [Path(a.db)]
     all_rows, total, skipped = [], 0, []
     for fam in targets:

@@ -10,7 +10,7 @@
 | `habitat-pipeline/` | Habitat 影像/表型流水线（多序列 + delta 双时点；`modules/` 之外，不与统计引擎合并） | `habitat_pipeline/`、`delta_habitat_pipeline/`、`utility/`；见 `INTAKE-t1727u.md` |
 | `or-codes/` | t2312u 从 OR-CODES 吸收的独特代码与说明（共享 `habitat_core`、entry、加工脚本、matlab 已在 `preprocess-imaging/t1vbm` 则不重复） | 见 `INTAKE-t2312u.md`；不含 `external/` 第三方树、`db-trim` 审计数据 |
 | `sync/` | 课题侧同步与巡检：`settings.ini` 对齐、多课题批量重跑、smoke | `sync_modules.py`、`batch_rerun_pipelines.py`、`smoke_test.py`、`project-shim/` |
-| `preprocess-imaging/` | 影像预处理（`fmri/` MATLAB、`t1vbm/` CAT12 流水线 + 测试） | `t1vbm/run_all.m`；MATLAB 侧按 `t1vbm_config.m` 配 |
+| `preprocess-imaging/` | 影像预处理（`fmri/` 全 Python rs-fMRI 链、`t1vbm/` CAT12 XML 提取与测试；MATLAB 侧已于 t2651u 退役 park） | `fmri/run_preprocess.py`、`fmri/run_post_analysis.py`、`t1vbm/cat12_xml_extract.py` |
 | `fill-protocol/` | 伦理/方案模板的 Word 批量填充 | `docx_cell_replace.py`、`word_find_replace.py` |
 | `lab-reference/` | 检验参考区间 / 扫描仪参数登记表的抽取与建表 | `*_extract.py` → `*_rows.py` → `*_build.py` |
 | `write-paper/` | 稿件侧小工具（docx 抽文本、改稿证据汇总） | `docx_extract.py`、`diff_harvest.py` |
