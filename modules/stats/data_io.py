@@ -2583,6 +2583,61 @@ def _prepare_hc_features(hc_raw: pd.DataFrame, clin_columns: list) -> pd.DataFra
     return out.reset_index(drop=True)
 
 
+# Switches that need a binary modeling Group (pos vs rest) from load_data.
+# DO_READER_AGREEMENT alone is not among them: agreement reads gold/reader
+# columns on clin, not the collapsed Group / y label.
+_BINARY_MODEL_GROUP_FLAGS = (
+    "DO_CLIN",
+    "DO_UNI_LOGISTIC_TABLE",
+    "DO_MV_LOGISTIC_TABLE",
+    "DO_FIRTH",
+    "DO_LASSO",
+    "DO_RAD_LOGISTIC",
+    "DO_RAD_FIRTH",
+    "DO_COMBINED_MODEL",
+    "DO_NOMOGRAM",
+    "DO_CALIBRATION",
+    "DO_ROC",
+    "DO_DCA",
+    "DO_NRI",
+    "DO_FALSE_CLASS",
+    "DO_LANDMARK_ROC",
+    "DO_TIME_DEPENDENT_ROC",
+    "DO_SHAP",
+)
+
+
+def _binary_model_group_needed() -> bool:
+    """True when load_data must collapse multiclass Group for binary modeling.
+
+    Reader-agreement-only (and any run with every flag in
+    ``_BINARY_MODEL_GROUP_FLAGS`` off) returns False so a multiclass outcome
+    can load without forcing ``POSITIVE_GROUP_LABEL`` or one-vs-rest.
+    When any listed modeling switch is on, collapse + positive-label
+    validation still run unchanged.
+    """
+    return any(bool(getattr(cfg, k, False)) for k in _BINARY_MODEL_GROUP_FLAGS)
+
+
+def _encode_group_column_multiclass_passthrough(group_col: pd.Series):
+    """Keep multiclass Group labels when no binary modeling path is on.
+
+    Placeholder y is all 0 — agreement and baseline use clin / prekeep Group,
+    not this label. Must not invent a positive class.
+    """
+    g = group_col.astype(str).str.strip()
+    levels = sorted({x for x in pd.unique(g) if x and x.lower() != "nan"})
+    group_num = pd.Series(np.zeros(len(g), dtype=int), index=group_col.index)
+    group_factor = g.copy()
+    lbl0 = "non-model"
+    lbl1 = "non-model"
+    print(
+        f"  Group 保留 {len(levels)} 个水平（不做建模收组；"
+        f"不校验 POSITIVE_GROUP_LABEL；y 占位全 0）: {', '.join(levels)}"
+    )
+    return group_num, group_factor, lbl0, lbl1
+
+
 def _collapse_extra_groups_for_model(clin_raw: pd.DataFrame) -> pd.DataFrame:
     """全部组且超过两个水平时，建模把阳性以外收成一个阴性。
 
@@ -2837,8 +2892,26 @@ def load_data(file: Optional[str] = None, ratio: Optional[float] = None,
 
     clin = _encode_english_categoricals(clin)
 
-    clin_raw = _collapse_extra_groups_for_model(clin_raw)
-    group_num, group_factor, lbl0, lbl1 = _encode_group_column(clin_raw["Group"])
+    if _binary_model_group_needed():
+        clin_raw = _collapse_extra_groups_for_model(clin_raw)
+        group_num, group_factor, lbl0, lbl1 = _encode_group_column(clin_raw["Group"])
+    else:
+        # Agreement-only / no binary modeling: do not force POSITIVE_GROUP_LABEL
+        # or collapse multiclass Pathology into one-vs-rest.
+        g_now = clin_raw["Group"]
+        if pd.api.types.is_numeric_dtype(g_now):
+            group_num, group_factor, lbl0, lbl1 = _encode_group_column(g_now)
+        else:
+            levels_now = [
+                x for x in pd.unique(g_now.astype(str).str.strip())
+                if x and str(x).lower() != "nan"
+            ]
+            if len(levels_now) > 2:
+                group_num, group_factor, lbl0, lbl1 = (
+                    _encode_group_column_multiclass_passthrough(g_now)
+                )
+            else:
+                group_num, group_factor, lbl0, lbl1 = _encode_group_column(g_now)
     hc_relabel_from = _hc_relabel_stem(clin_raw["Group"], group_num, lbl0, lbl1)
     if hc_source is not None:
         hc_feat = _prepare_hc_features(hc_source, list(clin.columns))
