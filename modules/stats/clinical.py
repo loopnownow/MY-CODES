@@ -118,7 +118,6 @@ def _fisher_freeman_halton(table: np.ndarray, max_cells: int = 200_000) -> float
     Enumerates non-negative integer tables with the same margins when the state
     space is modest; returns nan when too large (caller may fall back to MC).
     """
-    from itertools import product
     from scipy.special import gammaln
 
     table = np.asarray(table, dtype=int)
@@ -131,7 +130,6 @@ def _fisher_freeman_halton(table: np.ndarray, max_cells: int = 200_000) -> float
         return float("nan")
     r, c = table.shape
     # Free cells: (r-1)*(c-1); bound crude enumeration size
-    free = max(rs[:-1].tolist() or [0])
     # Estimate states: product of (row_i + 1)**(c-1) rough; bail if huge
     est = 1
     for ri in rs[:-1]:
@@ -172,7 +170,6 @@ def _fisher_freeman_halton(table: np.ndarray, max_cells: int = 200_000) -> float
     ge = 0.0
     total_p = 0.0
     # recursive fill is safer than huge product; use nested loops via recursion
-    free_shape = (r - 1, c - 1)
     n_free = (r - 1) * (c - 1)
 
     def rec(pos, cells, row_left, col_left):
@@ -204,13 +201,11 @@ def _fisher_freeman_halton(table: np.ndarray, max_cells: int = 200_000) -> float
                 return
             if int(tab.sum()) != n:
                 return
-            lp = log_p(tab)
             # accumulate in probability space carefully
             # use relative to obs for stability when summing
             return  # replaced below
 
     # Simpler enumeration for typical Table1 (small): use iterative product with prune
-    from math import exp
 
     probs = []
     # Build candidate free cells with pruning

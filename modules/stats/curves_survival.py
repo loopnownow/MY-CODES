@@ -115,7 +115,7 @@ def logrank_k_groups(
     event_times = np.unique(time[event == 1])
     if len(event_times) == 0:
         return float("nan"), float("nan")
-    O = np.zeros(k, dtype=float)
+    observed = np.zeros(k, dtype=float)
     E = np.zeros(k, dtype=float)
     V = np.zeros((k, k), dtype=float)
     for ti in event_times:
@@ -132,7 +132,7 @@ def logrank_k_groups(
             m = g == lv
             n_g[i] = float(np.sum(at_risk & m))
             d_g[i] = float(np.sum((time == ti) & (event == 1) & m))
-        O += d_g
+        observed += d_g
         E += d_total * (n_g / n_total)
         # covariance
         factor = d_total * (n_total - d_total) / (n_total * n_total * (n_total - 1))
@@ -143,7 +143,7 @@ def logrank_k_groups(
                 else:
                     V[i, j] -= factor * n_g[i] * n_g[j]
     # Use first k-1 dimensions (singular V)
-    diff = (O - E)[:-1]
+    diff = (observed - E)[:-1]
     VV = V[:-1, :-1]
     try:
         chi2 = float(diff @ np.linalg.solve(VV, diff))
