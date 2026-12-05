@@ -848,6 +848,47 @@ def run_circle(
     }
 
 
+
+def decode_clin_level_maps(clin: pd.DataFrame) -> pd.DataFrame:
+    """Restore factor / English codes to original string labels via CLIN_LEVEL_MAPS.
+
+    load_data factor-encodes multiclass reader columns for modeling. Agreement
+    needs the original class strings (SCC/BCC/…). Safe no-op when maps are
+    empty or a column is already textual.
+    """
+    if clin is None or clin.empty:
+        return clin
+    try:
+        from modules.stats import data_io as _dio
+        maps = getattr(_dio, "CLIN_LEVEL_MAPS", None) or {}
+    except Exception:
+        maps = {}
+    if not maps:
+        return clin
+    out = clin.copy()
+    for col, mapping in maps.items():
+        if col not in out.columns or not mapping:
+            continue
+        series = out[col]
+        # Only decode when values look like codes present in the map.
+        def _one(v, mm=mapping):
+            if is_missing_label(v):
+                return v
+            try:
+                key = float(v)
+            except (TypeError, ValueError):
+                return v
+            if key in mm:
+                return mm[key]
+            # int-key fallback (0 vs 0.0)
+            ik = int(key) if float(key) == int(key) else None
+            if ik is not None and float(ik) in mm:
+                return mm[float(ik)]
+            return v
+        out[col] = series.map(_one)
+    return out
+
+
 def run_reader_agreement(
     clin: pd.DataFrame,
     *,
@@ -864,13 +905,16 @@ def run_reader_agreement(
     Parameters
     ----------
     clin:
-        Clinical frame. Pass the full analysis cohort (data.all.clin when
-        TRAIN_RATIO=1). This function never applies READER_VALUE_MAP.
+        Clinical frame. Prefer a frame that still holds the gold column as
+        original labels (cox_clin when OUTCOME/Pathology was SKIP-dropped from
+        the modeling frame). Factor-coded reader columns are decoded via
+        CLIN_LEVEL_MAPS. This function never applies READER_VALUE_MAP.
     """
     # Guard: this module must not import/call the 0/1 reader map path.
     # (Tests assert 'READER_VALUE_MAP' is unused here.)
     if train_ratio is None:
         train_ratio = float(getattr(cfg, "TRAIN_RATIO", 1.0) or 1.0)
+    clin = decode_clin_level_maps(clin)
     circles_n = normalize_circles(circles)
     if not circles_n:
         return {
