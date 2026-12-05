@@ -93,7 +93,6 @@ def test_table1_median_iqr_kruskal_no_lsd():
     tbl = build_table1_by_groups(clin, pd.Series(g))
     age = tbl[tbl["Variable"] == "Age"].iloc[0]
     # cells are median [IQR], possibly with n=
-    cell = str(age[[c for c in tbl.columns if c.startswith("NG") or "Normal" in c or c.endswith("=30")][0]])
     # find a group column
     gcols = [c for c in tbl.columns if "=" in str(c) and c not in ("P value",)]
     assert gcols, tbl.columns.tolist()
@@ -114,7 +113,7 @@ def test_table1_cat_exact_fisher_rxc():
     # DM-like 3x2
     t = np.array([[1, 29], [4, 31], [9, 27]])
     cfg.TABLE1_CAT_EXACT = False
-    p_legacy = _categorical_p(t)
+    _categorical_p(t)
     cfg.TABLE1_CAT_EXACT = True
     p_exact = _categorical_p(t)
     assert 0 < p_exact < 1
