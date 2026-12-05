@@ -172,6 +172,22 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "OUTCOME_READER_COMPARE": {},
     "READER_COMPARE_COL": None,
     "READER_ALL_IN_ROC": False,
+    # Multiclass reader/model vs pathology agreement (default OFF).
+    "DO_READER_AGREEMENT": False,
+    # Each circle: name, reader_cols, exclude_flag_col, optional subsets / notes.
+    # Do not put comparison circles into OUTCOME_COLS.
+    "AGREEMENT_CIRCLES": [],
+    "AGREEMENT_GOLD_COL": "Pathology",
+    "AGREEMENT_CATEGORY_ORDER": ["SCC", "BCC", "MM", "AK", "SK", "CN", "Other"],
+    # null/unweighted | linear | quadratic
+    "AGREEMENT_KAPPA_WEIGHTS": None,
+    "AGREEMENT_DESCRIPTIVE_CLASSES": ["MM"],
+    "AGREEMENT_DESCRIPTIVE_MAX_N": 4,
+    "AGREEMENT_ID_COL": "files",
+    "AGREEMENT_EXCLUDE_ROW": ["True"],
+    "AGREEMENT_PENDING_NOTE": (
+        "Pending-review items run under the current encoding and are noted here."
+    ),
     "NRI_OLD_COL": "",
     "NRI_NEW_COL": "",
     # surv

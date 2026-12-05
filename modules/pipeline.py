@@ -2125,6 +2125,23 @@ def run_pipeline(input_file: Optional[str] = None) -> None:
     print(f"  Output: {os.path.abspath(cfg.OUT_DIR)}/")
     print("=" * 70 + "\n")
 
+    agreement_info = None
+    if bool(getattr(cfg, "DO_READER_AGREEMENT", False)):
+        try:
+            from modules.stats.reader_agreement import run_reader_agreement
+
+            agreement_info = run_reader_agreement(
+                data.all.clin,
+                train_ratio=float(getattr(cfg, "TRAIN_RATIO", 1.0) or 1.0),
+            )
+            for _cname, _n in (agreement_info.get("circle_n") or {}).items():
+                print(f"  reader_agreement[{_cname}]: n={_n}")
+            if agreement_info.get("warnings"):
+                for msg in agreement_info["warnings"]:
+                    print(f"  ⚠ reader_agreement: {msg}")
+        except Exception as e:
+            run_status.warn("reader_agreement", e)
+
     assoc_info = None
     try:
         from modules.stats.assoc import run_assoc
@@ -2169,6 +2186,7 @@ def run_pipeline(input_file: Optional[str] = None) -> None:
         subgroup_results=subgroup_results,
         run_status=run_status.as_dict(),
         assoc_info=assoc_info,
+        agreement_info=agreement_info,
     )
 
 
