@@ -8,7 +8,7 @@ Missing keys keep old pipeline behaviour.
 from __future__ import annotations
 
 import re
-from typing import Any, Optional, Sequence
+from typing import Any, Sequence
 
 import numpy as np
 import pandas as pd
