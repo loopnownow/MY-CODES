@@ -12,6 +12,8 @@ from modules import config as cfg
 @pytest.fixture(autouse=True)
 def _reset_cfg_keys():
     """Restore new keys to legacy defaults after each test."""
+    skip_prev = list(getattr(cfg, "SKIP_CLIN_FEATURES", []) or [])
+    gsrc_prev = str(getattr(cfg, "GROUP_SOURCE_COL", "") or "")
     cfg.TABLE1_CONTINUOUS = "auto"
     cfg.TABLE1_CAT_EXACT = False
     cfg.CORR_METHOD = "spearman"
@@ -26,6 +28,12 @@ def _reset_cfg_keys():
     cfg.COX_PIECEWISE = []
     cfg.DO_COX_STABILITY = False
     yield
+    cfg.SKIP_CLIN_FEATURES = skip_prev
+    cfg.GROUP_SOURCE_COL = gsrc_prev
+    cfg.SURVIVAL_GROUP_COL = ""
+    cfg.COX_MODELS = []
+    cfg.COX_FACTOR_REF = {}
+    cfg.COX_PIECEWISE = []
 
 
 def test_raw_table_cache_hit_sets_rad_raw(tmp_path, monkeypatch):
@@ -228,3 +236,69 @@ def test_piecewise_cox_runs():
     df = cm.run_piecewise_cox(clin, time, event, dataset_label="pw")
     assert len(df) >= 3
     assert {"0-cut", ">cut", "time_interaction", "joint_2df"} <= set(df["episode"])
+
+
+def test_cox_clin_keeps_skip_cols_out_of_table1():
+    """SKIP_CLIN_FEATURES stay off Table1 frame but land on Cox input frame."""
+    from modules.stats.data_io import (
+        build_cox_clin_frame,
+        collect_cox_frame_columns,
+        _prepare_hc_features,
+    )
+
+    cfg.SKIP_CLIN_FEATURES = [
+        "Age10", "Log2_Dialysis_Months", "LVMI20", "RWT005", "Geometry",
+    ]
+    cfg.COX_MODELS = [
+        {
+            "id": "M3",
+            "terms": ["C(Geometry)", "Age10", "Male", "DM", "Log2_Dialysis_Months"],
+        },
+        {"id": "LVMI_age_sex", "terms": ["LVMI20", "Age10", "Male"]},
+    ]
+    cfg.COX_FACTOR_REF = {"Geometry": "NG"}
+    cfg.COX_PIECEWISE = [
+        {"id": "pw_lvm", "exposure": "LVMI20", "covariates": ["Age10", "Male", "DM"]},
+        {"id": "pw_rwt", "exposure": "RWT005", "covariates": ["Age10", "Male"]},
+    ]
+    cfg.SURVIVAL_GROUP_COL = "Geometry"
+    cfg.GROUP_SOURCE_COL = "Geometry"
+
+    needed = collect_cox_frame_columns()
+    for col in ("Geometry", "Age10", "Log2_Dialysis_Months", "LVMI20", "RWT005", "Male", "DM"):
+        assert col in needed
+
+    n = 12
+    source = pd.DataFrame({
+        "PatientID": [f"p{i}" for i in range(n)],
+        "Group": ["NG", "CR", "EH"] * 4,
+        "Geometry": ["NG", "CR", "EH"] * 4,
+        "Age": np.linspace(40, 70, n),
+        "Age10": np.linspace(4.0, 7.0, n),
+        "Male": [0, 1] * 6,
+        "DM": [0, 0, 1, 1] * 3,
+        "Log2_Dialysis_Months": np.linspace(1.0, 4.0, n),
+        "LVMI20": np.linspace(2.0, 6.0, n),
+        "RWT005": np.linspace(0.5, 1.5, n),
+        "GLS": np.linspace(-20, -10, n),
+    })
+    # Modeling frame after SKIP drop (Table1 / baseline path uses this column set)
+    model_cols = ["Age", "Male", "DM", "GLS"]
+    model_clin = source[model_cols].copy()
+    # baseline-like: only modeling cols (what _prepare_hc_features keeps)
+    baseline_like = _prepare_hc_features(source, model_cols)
+    assert "Age10" not in baseline_like.columns
+    assert "Geometry" not in baseline_like.columns
+    assert "LVMI20" not in baseline_like.columns
+
+    cox_clin = build_cox_clin_frame(model_clin, source)
+    assert len(cox_clin) == n
+    for col in ("Age10", "Log2_Dialysis_Months", "LVMI20", "RWT005", "Geometry"):
+        assert col in cox_clin.columns, col
+    assert list(cox_clin["Geometry"]) == list(source["Geometry"])
+    # Table1 frame still lacks SKIP cols
+    assert "Age10" not in baseline_like.columns
+    assert "RWT005" not in baseline_like.columns
+    # modeling cols retained
+    assert "Male" in cox_clin.columns and "GLS" in cox_clin.columns
+

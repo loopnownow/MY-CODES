@@ -71,6 +71,8 @@ class SplitData:
     baseline_train_group: Optional[pd.Series] = None
     baseline_test_clin: Optional[pd.DataFrame] = None
     baseline_test_group: Optional[pd.Series] = None
+    # Pre-skip / pre-collapse cols named by Cox config; row-aligned with data.all
+    cox_clin: Optional[pd.DataFrame] = None
 
 
 def _find_group_column(columns: List[str], keyword: Optional[str] = None) -> str:
@@ -631,6 +633,87 @@ def _row_excluded_mask(
     for c in cols:
         mask = mask | df[c].map(lambda x: _row_id_is_excluded(x, exclude_keys))
     return mask
+
+
+
+def _parse_cox_term_col(term: str) -> str:
+    """Strip C(col) / optional quotes → bare column name."""
+    s = str(term or "").strip()
+    if not s:
+        return ""
+    m = re.match(r"^C\(\s*['\"]?(.+?)['\"]?\s*\)$", s)
+    if m:
+        return m.group(1).strip()
+    return s
+
+
+def collect_cox_frame_columns() -> List[str]:
+    """Columns named by Cox / group KM config (may include SKIP_CLIN_FEATURES)."""
+    out: List[str] = []
+    seen = set()
+
+    def _add(name: str) -> None:
+        c = str(name or "").strip()
+        if not c or c in seen:
+            return
+        seen.add(c)
+        out.append(c)
+
+    for spec in list(getattr(cfg, "COX_MODELS", None) or []):
+        if not isinstance(spec, dict):
+            continue
+        for term in list(spec.get("terms") or []):
+            _add(_parse_cox_term_col(term))
+        for k in dict(spec.get("ref") or {}):
+            _add(k)
+    for k in dict(getattr(cfg, "COX_FACTOR_REF", None) or {}):
+        _add(k)
+    for spec in list(getattr(cfg, "COX_PIECEWISE", None) or []):
+        if not isinstance(spec, dict):
+            continue
+        _add(spec.get("exposure"))
+        for c in list(spec.get("covariates") or []):
+            _add(c)
+    _add(getattr(cfg, "COX_STABILITY_TERM", ""))
+    _add(getattr(cfg, "SURVIVAL_GROUP_COL", ""))
+    _add(getattr(cfg, "GROUP_SOURCE_COL", ""))
+    return out
+
+
+def build_cox_clin_frame(
+    model_clin: pd.DataFrame,
+    source_clin: pd.DataFrame,
+) -> pd.DataFrame:
+    """Row-aligned Cox input: modeling frame + requested cols from pre-skip source.
+
+    Table1 keeps using baseline_clin (SKIP dropped). Cox reads this frame so
+    Age10 / Log2_Dialysis_Months / LVMI20 / RWT005 / Geometry etc. remain
+    available without putting them on the baseline table. Source should be
+    pre-collapse so Geometry is not folded into non_EH.
+    """
+    if model_clin is None:
+        raise ValueError("model_clin is required")
+    if source_clin is None:
+        return model_clin.copy().reset_index(drop=True)
+    if len(model_clin) != len(source_clin):
+        raise ValueError(
+            f"cox clin row mismatch: model={len(model_clin)} source={len(source_clin)}"
+        )
+    out = model_clin.copy().reset_index(drop=True)
+    src = source_clin.reset_index(drop=True)
+    for col in collect_cox_frame_columns():
+        if col not in src.columns:
+            continue
+        series = src[col]
+        num = pd.to_numeric(series, errors="coerce")
+        numeric_like = pd.api.types.is_numeric_dtype(series) or (
+            bool(series.notna().any()) and bool((series.isna() | num.notna()).all())
+        )
+        if numeric_like:
+            out[col] = num.to_numpy(dtype=float)
+        else:
+            out[col] = series.astype(str).str.strip().to_numpy()
+    return out
 
 
 def _skip_nonfeature_cols(df: pd.DataFrame) -> List[str]:
@@ -2746,6 +2829,8 @@ def load_data(file: Optional[str] = None, ratio: Optional[float] = None,
         print(f"  LABEL_COL {cfg_lab!r} → {resolved_lab!r}（展示姓名 ≠ 临床 ID）")
 
     skip_hit = _skip_nonfeature_cols(clin_raw)
+    # Keep full clinical columns (incl. SKIP_CLIN_FEATURES) before collapse for Cox
+    cox_source = clin_raw.drop(columns=["_prekeep_id"], errors="ignore").copy()
     clin = clin_raw.drop(columns=list(skip_hit) + ["_prekeep_id"], errors="ignore")
     if skip_hit:
         print(f"  Skipped: {', '.join(skip_hit)}")
@@ -2940,12 +3025,21 @@ def load_data(file: Optional[str] = None, ratio: Optional[float] = None,
         baseline_train_clin, baseline_train_group = _take_base(baseline_train_ids)
         baseline_test_clin, baseline_test_group = _take_base(baseline_test_ids)
 
+    cox_clin = build_cox_clin_frame(
+        clin.reset_index(drop=True),
+        cox_source.reset_index(drop=True),
+    )
+    extra_cox = [c for c in cox_clin.columns if c not in clin.columns]
+    if extra_cox:
+        print(f"  Cox frame extra cols (kept despite SKIP): {', '.join(extra_cox)}")
+
     return SplitData(
         all=all_data, train=train, test=test,
         hc_train=hc_train, hc_test=hc_test, hc_relabel_from=hc_relabel_from,
         baseline_clin=baseline_clin, baseline_group=baseline_group,
         baseline_train_clin=baseline_train_clin, baseline_train_group=baseline_train_group,
         baseline_test_clin=baseline_test_clin, baseline_test_group=baseline_test_group,
+        cox_clin=cox_clin,
     )
 
 

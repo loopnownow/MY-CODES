@@ -1980,12 +1980,14 @@ def run_pipeline(input_file: Optional[str] = None) -> None:
                     getattr(cfg, "DO_COX_PIECEWISE", False)
                 ) or bool(getattr(cfg, "DO_COX_STABILITY", False)):
                     from modules.stats import cox_models as _coxm
-                    # Prefer pre-skip columns: rebuild from baseline_clin if present
-                    clin_cox = getattr(data, "baseline_clin", None)
+                    # Prefer cox_clin (model frame + SKIP cols named by Cox config)
+                    clin_cox = getattr(data, "cox_clin", None)
+                    if clin_cox is None or len(clin_cox) != len(np.asarray(t_all)):
+                        clin_cox = getattr(data, "baseline_clin", None)
                     if clin_cox is None or len(clin_cox) != len(np.asarray(t_all)):
                         clin_cox = data.all.clin
-                    # Attach skipped factor columns from baseline_group when needed
                     clin_cox = clin_cox.copy()
+                    # Fallback: attach group labels only if still missing
                     gsrc = str(getattr(cfg, "GROUP_SOURCE_COL", "") or "").strip()
                     if gsrc and gsrc not in clin_cox.columns:
                         base_g = getattr(data, "baseline_group", None)
