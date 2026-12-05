@@ -86,6 +86,12 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "DO_UNI_LOGISTIC_TABLE": True,
     "DO_MV_LOGISTIC_TABLE": True,
     "TABLE1_P_THRESHOLD": 0.1,
+    # auto = legacy (2-group Shapiro switch; >=3 mean+/-SD+ANOVA+LSD).
+    # mean_sd / median_iqr force one contract for all group counts.
+    "TABLE1_CONTINUOUS": "auto",
+    # False = legacy sparse RxC Monte Carlo; True = Fisher exact (2x2 fisher_exact;
+    # larger tables Freeman-Halton via gammaln when feasible, else MC fallback).
+    "TABLE1_CAT_EXACT": False,
     # 水平数≤此值→计数；>此值→计量。CLIN_FORCE_CATEGORICAL 强制计数覆盖本阈值。
     "ORDINAL_MAX_LEVELS": 5,
     "CLIN_FORCE_CONTINUOUS": [],
@@ -173,7 +179,27 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "SURVIVAL_TIME_COL": "",
     "SURVIVAL_TIME_UNIT": "months",
     "DO_SURVIVAL_BY_RISK": True,
+    # Clinical-group KM (e.g. Geometry). Empty SURVIVAL_GROUP_COL -> Group series.
+    "DO_SURVIVAL_BY_GROUP": False,
+    "SURVIVAL_GROUP_COL": "",
     "DO_COX": False,
+    # Ties for multivariable / piecewise Cox (PHReg). Legacy fit_cox_ph follows this too.
+    "COX_TIES": "breslow",
+    # Declarative multivariable Cox (default off = legacy risk-score Cox only).
+    "DO_COX_MODELS": False,
+    # [{id, label?, terms: [col or "C(col)"], ref?: {col: level}}]
+    "COX_MODELS": [],
+    "COX_FACTOR_REF": {},
+    # Nested LR: [{id, full, reduced, df?}]; reduced "" = intercept-only.
+    "COX_LR_TESTS": [],
+    "DO_COX_PIECEWISE": False,
+    "COX_PIECEWISE_CUT": 730.5,
+    # [{id, exposure, covariates: [...]}]
+    "COX_PIECEWISE": [],
+    "DO_COX_STABILITY": False,
+    "COX_BOOTSTRAP_N": 1000,
+    "COX_STABILITY_MODEL": "",
+    "COX_STABILITY_TERM": "",
     # advanced
     "DO_ADVANCED": True,
     "DO_DAG": False,
@@ -240,6 +266,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "DO_PLOT_PDF": False,
     "DO_ROC": True,
     "DO_CORR": True,
+    # spearman = legacy; pearson; both = Pearson primary + spearman_* columns.
+    "CORR_METHOD": "spearman",
     "CORR_GROUP": "",
     "DO_HEATMAP": True,
     "HEATMAP_COLS": [],

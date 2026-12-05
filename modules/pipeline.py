@@ -1944,6 +1944,24 @@ def run_pipeline(input_file: Optional[str] = None) -> None:
                 event = getattr(data.all, "event", None)
                 if event is None:
                     event = data.all.label
+                do_group = bool(getattr(cfg, "DO_SURVIVAL_BY_GROUP", False))
+                gcol = str(getattr(cfg, "SURVIVAL_GROUP_COL", "") or "").strip()
+                group_vec = None
+                group_name = gcol or "Group"
+                if do_group:
+                    if gcol and gcol in getattr(data.all, "clin").columns:
+                        group_vec = data.all.clin[gcol]
+                    else:
+                        base_g = getattr(data, "baseline_group", None)
+                        if base_g is not None and len(base_g) == len(np.asarray(t_all)):
+                            group_vec = base_g
+                            if gcol:
+                                group_name = gcol
+                        else:
+                            group_vec = data.all.group
+                    if group_vec is None:
+                        print("  ⚠ DO_SURVIVAL_BY_GROUP set but no group vector — skip group KM")
+                        do_group = False
                 plot_survival_bundle(
                     t_all,
                     event,
@@ -1953,7 +1971,43 @@ def run_pipeline(input_file: Optional[str] = None) -> None:
                     time_unit=time_unit,
                     median_cut=cut,
                     do_cox=bool(getattr(cfg, "DO_COX", False)),
+                    group=group_vec,
+                    group_name=group_name,
+                    do_group=do_group,
                 )
+                # Declarative multivariable / piecewise / stability Cox (default off)
+                if bool(getattr(cfg, "DO_COX_MODELS", False)) or bool(
+                    getattr(cfg, "DO_COX_PIECEWISE", False)
+                ) or bool(getattr(cfg, "DO_COX_STABILITY", False)):
+                    from modules.stats import cox_models as _coxm
+                    # Prefer pre-skip columns: rebuild from baseline_clin if present
+                    clin_cox = getattr(data, "baseline_clin", None)
+                    if clin_cox is None or len(clin_cox) != len(np.asarray(t_all)):
+                        clin_cox = data.all.clin
+                    # Attach skipped factor columns from baseline_group when needed
+                    clin_cox = clin_cox.copy()
+                    gsrc = str(getattr(cfg, "GROUP_SOURCE_COL", "") or "").strip()
+                    if gsrc and gsrc not in clin_cox.columns:
+                        base_g = getattr(data, "baseline_group", None)
+                        if base_g is not None and len(base_g) == len(clin_cox):
+                            clin_cox[gsrc] = pd.Series(base_g).astype(str).to_numpy()
+                    if gcol and gcol not in clin_cox.columns:
+                        base_g = getattr(data, "baseline_group", None)
+                        if base_g is not None and len(base_g) == len(clin_cox):
+                            clin_cox[gcol] = pd.Series(base_g).astype(str).to_numpy()
+                    with run_status.guard("cox_models"):
+                        if bool(getattr(cfg, "DO_COX_MODELS", False)):
+                            _coxm.run_cox_models(
+                                clin_cox, t_all, event, dataset_label="all",
+                            )
+                        if bool(getattr(cfg, "DO_COX_PIECEWISE", False)):
+                            _coxm.run_piecewise_cox(
+                                clin_cox, t_all, event, dataset_label="all",
+                            )
+                        if bool(getattr(cfg, "DO_COX_STABILITY", False)):
+                            _coxm.run_cox_stability(
+                                clin_cox, t_all, event, dataset_label="all",
+                            )
 
     # ── VIF / DAG / SHAP / Mediation（train）──
     advanced_info = None

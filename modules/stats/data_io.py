@@ -2194,6 +2194,19 @@ def _load_raw_tables(file: Optional[str] = None):
     if cache_key in _RAW_TABLE_CACHE:
         blocks_raw, clin_raw = _RAW_TABLE_CACHE[cache_key]
         print("  (raw tables cache hit)")
+        # Cache stores (blocks_raw, clin_raw) only — rebuild rad_raw the same
+        # way as the miss path so pairwise / second load does not UnboundLocalError.
+        if block_specs:
+            rad_raw = blocks_raw[block_specs[0].name]
+        elif not rad_sheet:
+            rad_raw = pd.DataFrame()
+        else:
+            if rad_sheet in blocks_raw:
+                rad_raw = blocks_raw[rad_sheet]
+            elif blocks_raw:
+                rad_raw = next(iter(blocks_raw.values()))
+            else:
+                rad_raw = pd.DataFrame()
     else:
         t0 = time.perf_counter()
         blocks_raw = {}

@@ -76,6 +76,7 @@ INI_SECTIONS: list[tuple[str, str, list[str]]] = [
         "DO_CLIN",
         "DO_UNI_LOGISTIC_TABLE", "DO_MV_LOGISTIC_TABLE",
         "TABLE1_P_THRESHOLD",
+        "TABLE1_CONTINUOUS", "TABLE1_CAT_EXACT",
         "CLIN_SCORE_LINEAR",
         "FORCE_REMOVE_FEATURES", "FORCE_INTER_FEATURES", "FORCE_MODEL_FEATURES",
         "READER_COLS",
@@ -94,7 +95,7 @@ INI_SECTIONS: list[tuple[str, str, list[str]]] = [
     ("pcorr", "相关/偏相关分析", [
         "DO_PARTIAL", "PARTIAL_X", "PARTIAL_Y", "PARTIAL_CONTROLS", "PARTIAL_METHOD",
         "PARTIAL_GROUP",
-        "DO_CORR", "CORR_PREDICTORS", "CORR_REFS", "CORR_E_REF", "CORR_F_REF",
+        "DO_CORR", "CORR_METHOD", "CORR_PREDICTORS", "CORR_REFS", "CORR_E_REF", "CORR_F_REF",
     ]),
     ("switch", "模块开关", [
         "DO_FALSE_CLASS", "DO_FDR", "DO_FWER",
@@ -111,7 +112,10 @@ INI_SECTIONS: list[tuple[str, str, list[str]]] = [
     ]),
     ("surv", "生存曲线", [
         "DO_SURVIVAL", "SURVIVAL_TIME_COL", "SURVIVAL_TIME_UNIT",
-        "DO_SURVIVAL_BY_RISK", "DO_COX",
+        "DO_SURVIVAL_BY_RISK", "DO_SURVIVAL_BY_GROUP", "SURVIVAL_GROUP_COL",
+        "DO_COX", "COX_TIES", "DO_COX_MODELS", "COX_MODELS", "COX_FACTOR_REF",
+        "COX_LR_TESTS", "DO_COX_PIECEWISE", "COX_PIECEWISE_CUT", "COX_PIECEWISE",
+        "DO_COX_STABILITY", "COX_BOOTSTRAP_N", "COX_STABILITY_MODEL", "COX_STABILITY_TERM",
         "DO_TIME_DEPENDENT_ROC",
         "TD_IPCW_TIME_COL", "TD_IPCW_STATUS_COL", "TD_IPCW_HORIZONS",
         "DO_LANDMARK_ROC",

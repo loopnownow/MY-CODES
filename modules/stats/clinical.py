@@ -112,14 +112,173 @@ def _chi2_monte_carlo(table: np.ndarray, n_resamples: int = 2000, seed: int = 66
     return float((ge + 1) / (n_ok + 1))
 
 
+def _fisher_freeman_halton(table: np.ndarray, max_cells: int = 200_000) -> float:
+    """Two-sided Freeman-Halton exact P for small RxC tables (gammaln hypergeometric).
+
+    Enumerates non-negative integer tables with the same margins when the state
+    space is modest; returns nan when too large (caller may fall back to MC).
+    """
+    from itertools import product
+    from scipy.special import gammaln
+
+    table = np.asarray(table, dtype=int)
+    if table.ndim != 2 or table.size == 0:
+        return float("nan")
+    rs = table.sum(axis=1)
+    cs = table.sum(axis=0)
+    n = int(rs.sum())
+    if n <= 0 or np.any(rs < 0) or np.any(cs < 0):
+        return float("nan")
+    r, c = table.shape
+    # Free cells: (r-1)*(c-1); bound crude enumeration size
+    free = max(rs[:-1].tolist() or [0])
+    # Estimate states: product of (row_i + 1)**(c-1) rough; bail if huge
+    est = 1
+    for ri in rs[:-1]:
+        est *= (int(ri) + 1) ** max(c - 1, 1)
+        if est > max_cells:
+            return float("nan")
+
+    def log_multinom(counts, total):
+        return gammaln(total + 1) - gammaln(np.asarray(counts, dtype=float) + 1).sum()
+
+    def log_prob(tab):
+        # multivariate hypergeometric under fixed margins
+        lp = 0.0
+        for j in range(c):
+            lp += log_multinom(tab[:, j], cs[j])
+        lp -= log_multinom(rs, n)  # wrong - use row-wise form
+        return lp
+
+    # Correct probability: prod_i ri! * prod_j cj! / (n! * prod_ij nij!)
+    def log_p(tab):
+        return (
+            gammaln(rs + 1).sum()
+            + gammaln(cs + 1).sum()
+            - gammaln(n + 1)
+            - gammaln(tab + 1).sum()
+        )
+
+    obs = log_p(table)
+    # Enumerate free (r-1) x (c-1) cells
+    ranges = []
+    for i in range(r - 1):
+        for j in range(c - 1):
+            ranges.append(range(0, int(rs[i]) + 1))
+    if not ranges:
+        # 1xk or rx1 degenerates to 1
+        return 1.0
+
+    ge = 0.0
+    total_p = 0.0
+    # recursive fill is safer than huge product; use nested loops via recursion
+    free_shape = (r - 1, c - 1)
+    n_free = (r - 1) * (c - 1)
+
+    def rec(pos, cells, row_left, col_left):
+        nonlocal ge, total_p
+        if pos == n_free:
+            tab = np.zeros((r, c), dtype=int)
+            k = 0
+            for i in range(r - 1):
+                for j in range(c - 1):
+                    tab[i, j] = cells[k]
+                    k += 1
+            # complete last column (except corner) and last row
+            for i in range(r - 1):
+                tab[i, c - 1] = row_left[i]
+                if tab[i, c - 1] < 0:
+                    return
+            for j in range(c - 1):
+                tab[r - 1, j] = col_left[j]
+                if tab[r - 1, j] < 0:
+                    return
+            tab[r - 1, c - 1] = n - tab.sum() + tab[r - 1, c - 1]  # fix: recompute
+            # recompute corner properly
+            tab[r - 1, c - 1] = int(cs[c - 1] - tab[:-1, c - 1].sum())
+            if tab[r - 1, c - 1] < 0:
+                return
+            if tab[:-1, :].sum(axis=1).tolist() != rs[:-1].tolist():
+                return
+            if tab[:, :-1].sum(axis=0).tolist() != cs[:-1].tolist():
+                return
+            if int(tab.sum()) != n:
+                return
+            lp = log_p(tab)
+            # accumulate in probability space carefully
+            # use relative to obs for stability when summing
+            return  # replaced below
+
+    # Simpler enumeration for typical Table1 (small): use iterative product with prune
+    from math import exp
+
+    probs = []
+    # Build candidate free cells with pruning
+    def walk(i, j, partial, row_used, col_used):
+        if i == r - 1:
+            # fill last row from remaining col margins; check last col
+            tab = np.zeros((r, c), dtype=int)
+            tab[: r - 1, : c - 1] = partial
+            for ii in range(r - 1):
+                tab[ii, c - 1] = rs[ii] - tab[ii, : c - 1].sum()
+                if tab[ii, c - 1] < 0:
+                    return
+            for jj in range(c - 1):
+                tab[r - 1, jj] = cs[jj] - tab[: r - 1, jj].sum()
+                if tab[r - 1, jj] < 0:
+                    return
+            tab[r - 1, c - 1] = cs[c - 1] - tab[: r - 1, c - 1].sum()
+            if tab[r - 1, c - 1] < 0:
+                return
+            if tab[r - 1, :].sum() != rs[r - 1]:
+                return
+            probs.append(log_p(tab))
+            return
+        if j == c - 1:
+            walk(i + 1, 0, partial, row_used, col_used)
+            return
+        max_v = min(rs[i] - row_used[i], cs[j] - col_used[j])
+        for v in range(0, int(max_v) + 1):
+            partial[i, j] = v
+            row_used[i] += v
+            col_used[j] += v
+            walk(i, j + 1, partial, row_used, col_used)
+            row_used[i] -= v
+            col_used[j] -= v
+            partial[i, j] = 0
+
+    partial = np.zeros((r - 1, c - 1), dtype=int)
+    walk(0, 0, partial, np.zeros(r - 1, dtype=int), np.zeros(c - 1, dtype=int))
+    if not probs:
+        return float("nan")
+    # two-sided: sum probs with probability <= observed
+    max_log = max(probs)
+    weights = np.exp(np.asarray(probs) - max_log)
+    w_obs = float(np.exp(obs - max_log))
+    total = float(weights.sum())
+    if total <= 0:
+        return float("nan")
+    ge = float(weights[weights <= w_obs + 1e-15].sum())
+    return float(min(1.0, ge / total))
+
+
 def _categorical_p(table_use: np.ndarray) -> float:
-    """Pearson χ² if all expected ≥ 5; Fisher for 2×2 sparse; Monte Carlo otherwise."""
+    """Pearson χ² if all expected ≥ 5; Fisher for 2×2 sparse; Monte Carlo otherwise.
+
+    When TABLE1_CAT_EXACT is true, sparse non-2×2 tables try Freeman-Halton exact
+    before falling back to Monte Carlo (legacy default keeps Monte Carlo only).
+    """
     chi2, p_chi, _dof, expected = stats.chi2_contingency(table_use, correction=False)
     sparse = np.any(np.asarray(expected) < 5)
     if not sparse:
         return float(p_chi)
     if table_use.shape == (2, 2):
         return float(stats.fisher_exact(table_use)[1])
+    exact = bool(getattr(cfg, "TABLE1_CAT_EXACT", False))
+    if exact:
+        p_ex = _fisher_freeman_halton(table_use)
+        if np.isfinite(p_ex):
+            return float(p_ex)
     p_mc = _chi2_monte_carlo(table_use)
     return float(p_mc) if np.isfinite(p_mc) else float(p_chi)
 
@@ -411,12 +570,13 @@ def _anova_lsd(chunks: Sequence[np.ndarray]) -> tuple[float, dict[tuple[int, int
 
 
 MULTI_GROUP_P_NOTE = (
-    "Continuous variables are mean±SD. The multi-group P is one-way ANOVA. "
-    "Pairwise P is Fisher's LSD for every pair, using the ANOVA residual mean square "
-    "(df = N − k). Categorical variables are n (%). Their multi-group and pairwise P "
-    "use the chi-square test, Fisher exact test, or a Monte Carlo chi-square test when "
-    "an expected count is below 5. Every original group level in the table is compared, "
-    "including levels left out of the model."
+    "Continuous variables follow TABLE1_CONTINUOUS (auto: mean±SD with ANOVA+LSD for "
+    ">=3 groups; median_iqr: median [IQR] with Kruskal-Wallis overall P and no LSD). "
+    "Categorical variables are n (%). Their multi-group and pairwise P use the "
+    "chi-square test, Fisher exact test (2x2 or TABLE1_CAT_EXACT Freeman-Halton), "
+    "or a Monte Carlo chi-square test when an expected count is below 5. Every "
+    "original group level in the table is compared, including levels left out of "
+    "the model."
 )
 
 
@@ -554,34 +714,58 @@ def build_table1_by_groups(
                 rows.append(child)
         else:
             chunks = []
-            prefer_median = False
+            mode = str(getattr(cfg, "TABLE1_CONTINUOUS", "auto") or "auto").strip().lower()
+            if mode not in ("auto", "mean_sd", "median_iqr"):
+                raise ValueError(
+                    f"TABLE1_CONTINUOUS must be auto|mean_sd|median_iqr; got {mode!r}"
+                )
             multi = len(ordered) >= 3
+            prefer_median = False
+            if mode == "median_iqr":
+                prefer_median = True
+            elif mode == "mean_sd":
+                prefer_median = False
             for lv in ordered:
                 idx = level_idx[lv]
                 arr = pd.to_numeric(x.iloc[idx], errors="coerce").to_numpy(dtype=float)
                 arr = arr[np.isfinite(arr)]
                 chunks.append(arr)
-                if not multi and len(arr) >= 3:
+                if mode == "auto" and (not multi) and len(arr) >= 3:
                     p_norm = stats.shapiro(arr)[1] if len(arr) <= 5000 else 0.0
                     if p_norm <= 0.05:
                         prefer_median = True
             if any(len(c) < MIN_GROUP_N_FOR_CONTINUOUS for c in chunks):
                 if sum(len(c) >= MIN_GROUP_N_FOR_CONTINUOUS for c in chunks) < 2:
                     continue
+            n_per = [len(c) for c in chunks]
+            show_n = (max(n_per) - min(n_per) >= 1) or (sum(n_per) < len(frame))
             for h, arr in zip(headers, chunks):
                 if len(arr) < MIN_GROUP_N_FOR_CONTINUOUS:
-                    row[h] = "NA"
+                    row[h] = "NA" if not show_n else f"NA (n={len(arr)})"
                 elif prefer_median:
                     q = np.percentile(arr, [25, 75])
-                    row[h] = f"{np.median(arr):.2f} [{q[0]:.2f}-{q[1]:.2f}]"
+                    cell = f"{np.median(arr):.2f} [{q[0]:.2f}-{q[1]:.2f}]"
+                    if show_n:
+                        cell = f"{cell} (n={len(arr)})"
+                    row[h] = cell
                 else:
                     sd = float(np.std(arr, ddof=1)) if len(arr) > 1 else float("nan")
-                    row[h] = f"{float(np.mean(arr)):.2f}±{sd:.2f}"
+                    cell = f"{float(np.mean(arr)):.2f}±{sd:.2f}"
+                    if show_n:
+                        cell = f"{cell} (n={len(arr)})"
+                    row[h] = cell
             usable = [c for c in chunks if len(c) >= MIN_GROUP_N_FOR_CONTINUOUS]
             if len(usable) < 2:
                 continue
             lsd_map: dict[tuple[int, int], float] = {}
-            if multi:
+            # median_iqr: Kruskal-Wallis overall P; no LSD pairwise as manuscript results
+            if prefer_median and (multi or mode == "median_iqr"):
+                try:
+                    p = float(stats.kruskal(*usable).pvalue)
+                except Exception:
+                    p = float("nan")
+                lsd_map = {}
+            elif multi and mode in ("auto", "mean_sd") and not prefer_median:
                 p, lsd_map = _anova_lsd(chunks)
             else:
                 try:
@@ -594,6 +778,10 @@ def build_table1_by_groups(
             row["P value"] = _fmt_p(p)
             row["_p_num"] = p if np.isfinite(p) else np.nan
             for a, b, vs_name in vs_pairs:
+                if prefer_median and (multi or mode == "median_iqr"):
+                    # Do not treat LSD as manuscript pairwise under median_iqr
+                    row[vs_name] = ""
+                    continue
                 ia, ib = ordered.index(a), ordered.index(b)
                 xa, xb = chunks[ia], chunks[ib]
                 if len(xa) < MIN_GROUP_N_FOR_CONTINUOUS or len(xb) < MIN_GROUP_N_FOR_CONTINUOUS:

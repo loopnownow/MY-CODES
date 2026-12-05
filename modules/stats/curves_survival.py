@@ -24,6 +24,11 @@ from modules import config as cfg
 from modules.config.fig_labels import fig_label
 
 SURVIVAL_METRICS: Dict[str, pd.DataFrame] = {}
+
+
+def _median_col(time_unit: str) -> str:
+    unit = str(time_unit or "months").strip().lower() or "months"
+    return f"Median_{unit}"
 COX_METRICS: Dict[str, pd.DataFrame] = {}
 
 
@@ -82,6 +87,72 @@ def logrank_two_groups(
     g2 = levels[1]
     chi2, p = survdiff(t, e, (g == g2).astype(int))
     return float(chi2), float(p)
+
+
+
+def logrank_k_groups(
+    time: np.ndarray, event: np.ndarray, group: np.ndarray
+) -> Tuple[float, float]:
+    """k-sample log-rank (Mantel extension). Returns (chi2, p).
+
+    Two groups delegate to logrank_two_groups. k>2 uses the multi-group
+    hypergeometric variance form on the pooled event times.
+    """
+    time = np.asarray(time, dtype=float)
+    event = np.asarray(event, dtype=float)
+    group = np.asarray(group)
+    ok = np.isfinite(time) & (time >= 0) & np.isfinite(event)
+    time, event, group = time[ok], event[ok], group[ok]
+    levels = [g for g in pd.unique(group.astype(str)) if str(g) not in ("", "nan", "None")]
+    if len(levels) < 2:
+        return float("nan"), float("nan")
+    if len(levels) == 2:
+        return logrank_two_groups(time, event, group)
+    # Multi-group
+    g = pd.Series(group).astype(str).to_numpy()
+    k = len(levels)
+    level_index = {lv: i for i, lv in enumerate(levels)}
+    event_times = np.unique(time[event == 1])
+    if len(event_times) == 0:
+        return float("nan"), float("nan")
+    O = np.zeros(k, dtype=float)
+    E = np.zeros(k, dtype=float)
+    V = np.zeros((k, k), dtype=float)
+    for ti in event_times:
+        at_risk = time >= ti
+        d_total = int(np.sum((time == ti) & (event == 1)))
+        if d_total <= 0:
+            continue
+        n_total = int(np.sum(at_risk))
+        if n_total <= 1:
+            continue
+        n_g = np.zeros(k, dtype=float)
+        d_g = np.zeros(k, dtype=float)
+        for lv, i in level_index.items():
+            m = g == lv
+            n_g[i] = float(np.sum(at_risk & m))
+            d_g[i] = float(np.sum((time == ti) & (event == 1) & m))
+        O += d_g
+        E += d_total * (n_g / n_total)
+        # covariance
+        factor = d_total * (n_total - d_total) / (n_total * n_total * (n_total - 1))
+        for i in range(k):
+            for j in range(k):
+                if i == j:
+                    V[i, j] += factor * n_g[i] * (n_total - n_g[i])
+                else:
+                    V[i, j] -= factor * n_g[i] * n_g[j]
+    # Use first k-1 dimensions (singular V)
+    diff = (O - E)[:-1]
+    VV = V[:-1, :-1]
+    try:
+        chi2 = float(diff @ np.linalg.solve(VV, diff))
+    except np.linalg.LinAlgError:
+        chi2 = float(diff @ np.linalg.pinv(VV) @ diff)
+    df = k - 1
+    from scipy import stats as _stats
+    p = float(_stats.chi2.sf(chi2, df)) if np.isfinite(chi2) else float("nan")
+    return chi2, p
 
 
 def _fmt_cox_p(p: float) -> str:
@@ -155,7 +226,10 @@ def fit_cox_ph(
         print(f"  ⚠ Cox skipped ({predictor}): time has no spread")
         return row
     try:
-        res = PHReg(t, z.reshape(-1, 1), status=e, ties="breslow").fit(disp=0)
+        ties = str(getattr(cfg, "COX_TIES", "breslow") or "breslow").strip().lower()
+        if ties not in ("breslow", "efron"):
+            raise ValueError(f"COX_TIES must be breslow|efron; got {ties!r}")
+        res = PHReg(t, z.reshape(-1, 1), status=e, ties=ties).fit(disp=0)
         beta = float(np.asarray(res.params).ravel()[0])
         ci = np.asarray(res.conf_int(), dtype=float)
         lo, hi = float(ci[0, 0]), float(ci[0, 1])
@@ -248,7 +322,7 @@ def plot_km_overall(
         "Stratum": "All",
         "N": stats_row["n"],
         "Events": stats_row["events"],
-        "Median_months": stats_row["median_months"],
+        _median_col(time_unit): stats_row["median_months"],
         "Logrank_chi2": np.nan,
         "Logrank_p": np.nan,
     }])
@@ -266,7 +340,7 @@ def plot_km_by_group(
     title: Optional[str] = None,
     do_cox: bool = False,
 ) -> Optional[plt.Figure]:
-    """按分组绘制 KM + log-rank（两组）或仅曲线（多组）。"""
+    """按分组绘制 KM + k 样本 log-rank（保留全部水平，不收成二分类）。"""
     print(f"\n═══ SURVIVAL KM by {group_name} [{dataset_label}] ═══")
     time = np.asarray(time, dtype=float)
     event = np.asarray(event, dtype=int)
@@ -288,6 +362,7 @@ def plot_km_by_group(
             colors[lv] = palette[i % len(palette)]
 
     fig, ax = cfg.style_new_axes(figsize=(7.4, 5.8))
+    med_key = _median_col(time_unit)
     rows = []
     for lv in levels:
         m = group == lv
@@ -296,17 +371,17 @@ def plot_km_by_group(
             "Stratum": str(lv),
             "N": row["n"],
             "Events": row["events"],
-            "Median_months": row["median_months"],
+            med_key: row["median_months"],
         })
         print(f"  {lv}: n={row['n']} events={row['events']} median={row['median_months']}")
 
     chi2, p = float("nan"), float("nan")
     cox_row = None
-    if len(levels) == 2:
-        chi2, p = logrank_two_groups(time, event, group)
+    if len(levels) >= 2:
+        chi2, p = logrank_k_groups(time, event, group)
         p_txt = _fmt_cox_p(p)
         note = f"Log-rank p = {p_txt}"
-        if do_cox:
+        if do_cox and len(levels) == 2:
             dummy, contrast = _high_vs_low_dummy(group, levels)
             cox_row = fit_cox_ph(time, event, dummy, group_name, contrast)
             hr = cox_row.get("HR")
@@ -365,11 +440,15 @@ def plot_survival_bundle(
     time_unit: str = "months",
     median_cut: Optional[float] = None,
     do_cox: bool = False,
+    group: Optional[Sequence] = None,
+    group_name: str = "Group",
+    do_group: bool = False,
 ) -> Dict[str, Optional[plt.Figure]]:
     """
-    一站式：全队列 KM +（可选）按 risk_score 中位数分层。
+    一站式：全队列 KM +（可选）临床分组 KM +（可选）按 risk_score 中位数分层。
     median_cut：若提供则用该阈值（建议用 train 中位数），否则用本队列中位数。
     do_cox：控制台 DO_COX；开则 High vs Low 与每 1 SD 单因素 Cox。
+    do_group：按临床 group 分层（保留全部水平；不做 EH vs non_EH 收并）。
     """
     from modules.utils import dry_run as _dry
     if _dry.exit_after_plan("curves_survival", [
@@ -382,6 +461,14 @@ def plot_survival_bundle(
     out["overall"] = plot_km_overall(
         time, event, dataset_label=dataset_label, time_unit=time_unit,
     )
+    if do_group and group is not None:
+        out["by_group"] = plot_km_by_group(
+            time, event, group,
+            dataset_label=dataset_label,
+            group_name=group_name,
+            time_unit=time_unit,
+            do_cox=False,
+        )
     if risk_score is None:
         return out
     score = np.asarray(risk_score, dtype=float)

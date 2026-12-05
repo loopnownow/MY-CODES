@@ -566,6 +566,8 @@ def check_correlation(data_all, radscore: Optional[np.ndarray] = None,
         )
         pk = _key(resolved_pred)
         display_name = resolved_pred
+        pearson_r = pearson_p = float("nan")
+        spearman_rho = spearman_p = float("nan")
         if pk in extra_norm:
             display_name, x = extra_norm[pk]
         elif resolved_pred in data_all.clin.columns:
@@ -587,7 +589,19 @@ def check_correlation(data_all, radscore: Optional[np.ndarray] = None,
                 npair = int(keep.sum())
                 n_val = npair
                 if npair >= 4:
-                    rho, pval = stats.spearmanr(x[keep], ref_vec[keep])
+                    method = str(getattr(cfg, "CORR_METHOD", "spearman") or "spearman").strip().lower()
+                    if method not in ("spearman", "pearson", "both"):
+                        raise ValueError(
+                            f"CORR_METHOD must be spearman|pearson|both; got {method!r}"
+                        )
+                    primary = "pearson" if method in ("pearson", "both") else "spearman"
+
+                    def _pair_corr(a, b, how: str):
+                        if how == "pearson":
+                            return stats.pearsonr(a, b)
+                        return stats.spearmanr(a, b)
+
+                    rho, pval = _pair_corr(x[keep], ref_vec[keep], primary)
                     rng = np.random.RandomState(seed + i)
                     boots = []
                     for _ in range(nboot):
@@ -595,19 +609,36 @@ def check_correlation(data_all, radscore: Optional[np.ndarray] = None,
                         xb, eb = x[keep][ii], ref_vec[keep][ii]
                         if np.std(xb) == 0 or np.std(eb) == 0:
                             continue
-                        boots.append(stats.spearmanr(xb, eb)[0])
+                        boots.append(float(_pair_corr(xb, eb, primary)[0]))
                     if boots:
                         a = (1 - conf_level) / 2
                         ci_lo, ci_hi = np.quantile(boots, [a, 1 - a])
+                    pearson_r = pearson_p = float("nan")
+                    spearman_rho = spearman_p = float("nan")
+                    if method in ("pearson", "both"):
+                        pearson_r, pearson_p = stats.pearsonr(x[keep], ref_vec[keep])
+                    if method in ("spearman", "both"):
+                        spearman_rho, spearman_p = stats.spearmanr(x[keep], ref_vec[keep])
 
-        rows.append({
+        method = str(getattr(cfg, "CORR_METHOD", "spearman") or "spearman").strip().lower()
+        row_out = {
             "predictor": display_name,
             "ref": ref_col,
             "n": n_val,
-            "spearman_rho": rho,
             "p_value": pval,
             "ci_lower": ci_lo,
             "ci_upper": ci_hi,
-        })
+        }
+        if method == "pearson":
+            row_out["pearson_r"] = rho
+            row_out["spearman_rho"] = float("nan")
+        elif method == "both":
+            row_out["pearson_r"] = pearson_r
+            row_out["pearson_p"] = pearson_p
+            row_out["spearman_rho"] = spearman_rho
+            row_out["spearman_p"] = spearman_p
+        else:
+            row_out["spearman_rho"] = rho
+        rows.append(row_out)
 
     return pd.DataFrame(rows)

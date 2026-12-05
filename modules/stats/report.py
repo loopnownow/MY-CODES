@@ -1781,6 +1781,18 @@ def _survival_section_html(out_dir: str) -> str:
     if not bool(getattr(cfg, "DO_SURVIVAL", False)):
         return ""
     from modules.stats.curves_survival import COX_METRICS, SURVIVAL_METRICS
+    try:
+        from modules.stats.cox_models import (
+            COX_LR_METRICS,
+            COX_MODEL_METRICS,
+            COX_PIECEWISE_METRICS,
+            COX_STABILITY_METRICS,
+        )
+    except Exception:
+        COX_MODEL_METRICS = {}
+        COX_LR_METRICS = {}
+        COX_PIECEWISE_METRICS = {}
+        COX_STABILITY_METRICS = {}
 
     png_dir = os.path.join(out_dir, "PNG")
     km_pngs = []
@@ -1790,7 +1802,12 @@ def _survival_section_html(out_dir: str) -> str:
             if low.startswith("km_") and low.endswith(".png"):
                 km_pngs.append(name)
     cox_frames = [df for df in COX_METRICS.values() if df is not None and len(df)]
-    if not km_pngs and not cox_frames and not SURVIVAL_METRICS:
+    has_decl = any(
+        (d is not None and len(d))
+        for src in (COX_MODEL_METRICS, COX_LR_METRICS, COX_PIECEWISE_METRICS, COX_STABILITY_METRICS)
+        for d in src.values()
+    )
+    if not km_pngs and not cox_frames and not SURVIVAL_METRICS and not has_decl:
         return ""
     parts = ['<section><h2>Survival</h2>']
     parts.append(
@@ -1808,6 +1825,16 @@ def _survival_section_html(out_dir: str) -> str:
             continue
         alt = name.replace(".png", "").replace("_", " ")
         parts.append(_img_tag(name, alt, out_dir))
+    for _src_name, _src in (
+        ("cox-model", COX_MODEL_METRICS),
+        ("cox-lr", COX_LR_METRICS),
+        ("cox-piecewise", COX_PIECEWISE_METRICS),
+        ("cox-stability", COX_STABILITY_METRICS),
+    ):
+        for _k, _df in list(_src.items()):
+            if _df is None or len(_df) == 0:
+                continue
+            SURVIVAL_METRICS[f"{_src_name}-{_k}"] = _df
     km_keys = sorted(SURVIVAL_METRICS.keys())
     for key in km_keys:
         df = SURVIVAL_METRICS.get(key)
@@ -1822,7 +1849,7 @@ def _survival_section_html(out_dir: str) -> str:
                     disp[col] = disp[col].map(lambda v: "NA" if pd.isna(v) else f"{int(v)}")
                 elif col in ("Logrank_p", "Cox_p"):
                     disp[col] = disp[col].map(_fmt_delong_p)
-                elif col in ("Cox_HR", "Cox_CI_low", "Cox_CI_high", "Median_months", "Logrank_chi2"):
+                elif col in ("Cox_HR", "Cox_CI_low", "Cox_CI_high", "Logrank_chi2") or str(col).startswith("Median_"):
                     disp[col] = disp[col].map(
                         lambda v: "NA" if pd.isna(v) or not np.isfinite(float(v)) else f"{float(v):.3f}"
                     )
