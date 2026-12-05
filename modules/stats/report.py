@@ -2755,6 +2755,126 @@ def _partial_html(assoc: Optional[dict]) -> str:
     ])
 
 
+
+def _agreement_section_html(agreement: Optional[Dict[str, Any]]) -> str:
+    """Multiclass reader/model vs pathology agreement block."""
+    if not agreement or not agreement.get("enabled"):
+        return ""
+    circles = agreement.get("circles") or {}
+    if not circles and not agreement.get("warnings"):
+        return ""
+    from modules.stats.reader_agreement import agreement_summary_tables
+
+    tables = agreement_summary_tables(agreement)
+    parts: list[str] = ['<section><h2>Reader / model agreement</h2>']
+    methods = str(agreement.get("methods_note") or "").strip()
+    pending = str(agreement.get("pending_note") or "").strip()
+    notes = []
+    if methods:
+        notes.append(methods)
+    if pending:
+        notes.append(pending)
+    if agreement.get("shared_cohort_intersection_used") is False:
+        notes.append(
+            "Per-circle complete-case n only; the all-complete intersection "
+            "is not used as a shared cohort."
+        )
+    kw = agreement.get("kappa_weights")
+    if kw:
+        notes.append(f"Cohen's kappa weighting: {kw}.")
+    else:
+        notes.append("Cohen's kappa is unweighted (nominal multiclass).")
+    notes.append(
+        f"TRAIN_RATIO={agreement.get('train_ratio')}; "
+        "analysis uses the full provided cohort frame "
+        "(TRAIN_RATIO=1 → no internal split)."
+    )
+    parts.append(f'<p class="note">{_esc(" ".join(notes))}</p>')
+    for w in agreement.get("warnings") or []:
+        parts.append(f'<p class="note"><strong>Warning:</strong> {_esc(w)}</p>')
+
+    summary = tables.get("summary")
+    if summary is not None and not summary.empty:
+        parts.append("<h3>Accuracy and kappa</h3>")
+        parts.append(
+            df_to_html(
+                summary,
+                "reader-agreement-summary",
+                caption="Reader/model agreement vs pathology",
+            )
+        )
+    paired = tables.get("paired")
+    if paired is not None and not paired.empty:
+        parts.append("<h3>Paired ±AI comparison</h3>")
+        parts.append(
+            df_to_html(
+                paired,
+                "reader-agreement-paired",
+                caption="Paired accuracy difference and McNemar",
+                footnote=(
+                    "No non-inferiority margin in this version. "
+                    "Accuracy difference = reader_b − reader_a."
+                ),
+            )
+        )
+    recall = tables.get("recall")
+    if recall is not None and not recall.empty:
+        parts.append("<h3>Per-class recall</h3>")
+        parts.append(
+            df_to_html(
+                recall,
+                "reader-agreement-recall",
+                caption="Per-class recall",
+                footnote=(
+                    "Other is not a homogeneous disease. "
+                    "Classes marked descriptive_only (e.g. MM with very small n) "
+                    "are descriptive only."
+                ),
+            )
+        )
+
+    # Confusion matrices (one small table per reader / subset)
+    for cname, circle in circles.items():
+        parts.append(f"<h3>{_esc(circle.get('label') or cname)}</h3>")
+        if circle.get("notes"):
+            parts.append(f'<p class="note">{_esc(circle.get("notes"))}</p>')
+        excl = circle.get("exclusion") or {}
+        parts.append(
+            '<p class="note">'
+            + _esc(
+                f"After exclusion flag {circle.get('exclude_flag_col') or '(none)'}: "
+                f"kept {circle.get('n_after_exclusion')} / input {excl.get('n_input', '?')}; "
+                f"excluded {excl.get('n_excluded', 0)}."
+            )
+            + "</p>"
+        )
+        for rcol, met in (circle.get("readers") or {}).items():
+            labels = met.get("confusion_labels") or []
+            cm = met.get("confusion_matrix")
+            if not labels or cm is None:
+                continue
+            import pandas as _pd
+
+            cdf = _pd.DataFrame(cm, index=labels, columns=labels)
+            cdf.insert(0, "gold\\pred", labels)
+            parts.append(f"<h4>{_esc(rcol)} confusion matrix (n={met.get('n')})</h4>")
+            parts.append(
+                df_to_html(
+                    cdf.reset_index(drop=True),
+                    f"reader-agreement-cm-{cname}-{rcol}",
+                    caption=f"{cname} / {rcol} confusion matrix",
+                )
+            )
+        for sname, sub in (circle.get("subsets") or {}).items():
+            parts.append(
+                f"<h4>Subset {_esc(sname)} (rows={sub.get('n_rows_in_subset')})</h4>"
+            )
+            if sub.get("notes"):
+                parts.append(f'<p class="note">{_esc(sub.get("notes"))}</p>')
+    parts.append("</section>")
+    return "\n".join(parts)
+
+
 def generate_results_html(data, res_all, res_train=None, res_test=None,
                            corr_egfr_df: Optional[pd.DataFrame] = None,
                            corr_group_df: Optional[pd.DataFrame] = None,
@@ -2766,7 +2886,8 @@ def generate_results_html(data, res_all, res_train=None, res_test=None,
                            advanced_info: Optional[Dict[str, Any]] = None,
                            subgroup_results: Optional[list] = None,
                            run_status: Optional[Dict[str, Any]] = None,
-                           assoc_info: Optional[Dict[str, Any]] = None) -> str:
+                           assoc_info: Optional[Dict[str, Any]] = None,
+                           agreement_info: Optional[Dict[str, Any]] = None) -> str:
     """
     组装完整 HTML 报告并写出到 {out_dir}/Results{子项目}.html。
     两两比较仍用 {阳性}_vs_{阴性}-results.html。
@@ -2901,6 +3022,10 @@ def generate_results_html(data, res_all, res_train=None, res_test=None,
     nri_sec = _nri_idi_section_html(combined_info, out_dir)
     if nri_sec:
         html_parts.append(nri_sec)
+
+    agree_sec = _agreement_section_html(agreement_info)
+    if agree_sec:
+        html_parts.append(agree_sec)
 
     corr_bits = ['<section><h2>G. Correlation</h2>']
     corr_png = "correlation_heatmap_selected.png"
