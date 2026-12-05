@@ -677,6 +677,8 @@ def collect_cox_frame_columns() -> List[str]:
     _add(getattr(cfg, "COX_STABILITY_TERM", ""))
     _add(getattr(cfg, "SURVIVAL_GROUP_COL", ""))
     _add(getattr(cfg, "GROUP_SOURCE_COL", ""))
+    # Keep agreement gold on cox_clin when it was SKIP-dropped from modeling clin.
+    _add(getattr(cfg, "AGREEMENT_GOLD_COL", ""))
     return out
 
 

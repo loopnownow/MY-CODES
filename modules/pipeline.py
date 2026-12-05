@@ -2128,10 +2128,41 @@ def run_pipeline(input_file: Optional[str] = None) -> None:
     agreement_info = None
     if bool(getattr(cfg, "DO_READER_AGREEMENT", False)):
         try:
-            from modules.stats.reader_agreement import run_reader_agreement
+            from modules.stats.reader_agreement import (
+                normalize_circles,
+                run_reader_agreement,
+            )
+
+            # OUTCOME_COLS are implicit-SKIP'd and dropped from data.all.clin.
+            # cox_clin restores GROUP_SOURCE_COL / AGREEMENT_GOLD_COL as original
+            # strings from the pre-encode source (t2777u).
+            _agree_clin = data.all.clin
+            _cox = getattr(data, "cox_clin", None)
+            _golds = {
+                str(getattr(cfg, "AGREEMENT_GOLD_COL", "Pathology") or "Pathology").strip()
+            }
+            for _circ in normalize_circles():
+                _g = str(_circ.get("gold_col") or "").strip()
+                if _g:
+                    _golds.add(_g)
+            _missing = [
+                g for g in sorted(_golds)
+                if g and _agree_clin is not None and g not in _agree_clin.columns
+            ]
+            if (
+                _missing
+                and _cox is not None
+                and all(g in _cox.columns for g in _missing)
+            ):
+                _agree_clin = _cox
+                print(
+                    "  reader_agreement: gold "
+                    + ",".join(_missing)
+                    + " restored from cox_clin (SKIP-dropped on modeling frame)"
+                )
 
             agreement_info = run_reader_agreement(
-                data.all.clin,
+                _agree_clin,
                 train_ratio=float(getattr(cfg, "TRAIN_RATIO", 1.0) or 1.0),
             )
             for _cname, _n in (agreement_info.get("circle_n") or {}).items():
