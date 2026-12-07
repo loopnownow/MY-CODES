@@ -22,7 +22,14 @@ import pandas as pd
 from sklearn.metrics import roc_auc_score, roc_curve
 
 from modules import config as cfg
-from modules.config.outcome import results_html_name, safe_dir_token, subproject_root
+from modules.config.outcome import (
+    MULTI_OUTCOME_SUMMARY_DIR,
+    MULTI_OUTCOME_SUMMARY_NAME,
+    multi_outcome_summary_relpath,
+    results_html_name,
+    safe_dir_token,
+    subproject_root,
+)
 from modules.stats.curves_roc import ROC_METRICS, LANDMARK_ROC_METRICS, _boot_auc_ci
 from modules.stats.curves_ipcw import IPCW_ROC_METRICS
 from modules.stats.curves_calibration import HL_METRICS
@@ -30,6 +37,41 @@ from modules.stats.curves_calibration import HL_METRICS
 # ── SAVE_TABLES：结果页里每张表各存一个 sheet（默认关，见 config/defaults.py）──
 _TABLE_SINK: List[tuple] = []
 _SAVE_TABLES_ON: bool = False
+
+# 本轮 pipeline 已写出的正式 Results HTML（供多结局汇总页组装；不重算数字）
+_WRITTEN_RESULTS_HTML: List[Dict[str, str]] = []
+
+
+def clear_written_results_html() -> None:
+    """清空本轮已写出 Results HTML 登记（多结局循环开始前调用）。"""
+    _WRITTEN_RESULTS_HTML.clear()
+
+
+def written_results_html() -> List[Dict[str, str]]:
+    """返回本轮已写出正式 Results HTML 的浅拷贝。"""
+    return [dict(x) for x in _WRITTEN_RESULTS_HTML]
+
+
+def _register_written_results_html(
+    html_path: str,
+    *,
+    outcome: str = "",
+    title: str = "",
+) -> None:
+    path = str(Path(html_path).resolve())
+    out_dir = str(Path(path).parent)
+    outcome_s = str(outcome or getattr(cfg, "GROUP_SOURCE_COL", "") or "").strip()
+    title_s = str(title or Path(path).stem).strip()
+    _WRITTEN_RESULTS_HTML.append(
+        {
+            "path": path,
+            "out_dir": out_dir,
+            "outcome": outcome_s,
+            "title": title_s,
+            "name": Path(path).name,
+        }
+    )
+
 _BAD_SHEET_CHARS = re.compile(r"[\[\]:*?/\\]")
 
 
@@ -3147,6 +3189,191 @@ def generate_results_html(data, res_all, res_train=None, res_test=None,
     if _SAVE_TABLES_ON:
         _write_tables_xlsx(out_dir, page_title)
     return full_html
+
+
+
+_BODY_HTML_RE = re.compile(r"<body\b[^>]*>(.*)</body>", re.I | re.S)
+_ASSET_REF_RE = re.compile(
+    r"""(?P<attr>\b(?:src|href))\s*=\s*(?P<q>['"])(?P<path>(?!https?:|data:|mailto:|file:|#|javascript:)[^'"]+)(?P=q)""",
+    re.I,
+)
+
+
+def _rewrite_embedded_asset_paths(fragment: str, page_dir: Path, summary_dir: Path) -> str:
+    """把已写出正式页里的相对资源路径改写到汇总页视角；不改数字。"""
+
+    def _repl(match: re.Match[str]) -> str:
+        raw = str(match.group("path") or "").strip()
+        if not raw or raw.startswith(("/", "\\")):
+            return match.group(0)
+        # Windows drive paths stay untouched
+        if len(raw) >= 2 and raw[1] == ":":
+            return match.group(0)
+        target = (page_dir / raw).resolve()
+        try:
+            rel = Path(os.path.relpath(target, summary_dir)).as_posix()
+        except ValueError:
+            rel = raw.replace("\\", "/")
+        return f'{match.group("attr")}={match.group("q")}{rel}{match.group("q")}'
+
+    return _ASSET_REF_RE.sub(_repl, fragment)
+
+
+def _official_body_fragment(html_text: str, page_dir: Path, summary_dir: Path) -> str:
+    m = _BODY_HTML_RE.search(html_text or "")
+    body = m.group(1) if m else (html_text or "")
+    # drop the per-page theme picker inside embeds; summary page keeps one bar
+    body = re.sub(
+        r'<div class="bg-pick"[^>]*>.*?</div>\s*',
+        "",
+        body,
+        count=1,
+        flags=re.I | re.S,
+    )
+    return _rewrite_embedded_asset_paths(body, page_dir, summary_dir)
+
+
+def generate_multi_outcome_summary_html(
+    *,
+    project_root: str | Path | None = None,
+    entries: List[Dict[str, str]] | None = None,
+) -> str:
+    """从本轮已写出的各结局正式 Results HTML 组装一份汇总页。
+
+    写出 ``MultiOutcome/ResultsMultiOutcome.html``（相对工程根）。
+    禁止写工程根 ``{project}.html``；不重算、不手拼统计数字——只嵌入已落盘正文。
+    各结局原有 ``{outcome}/...-results.html`` / ``Results*.html`` 仍是该结局正式页。
+    """
+    from modules.utils import dry_run as _dry
+
+    root = Path(project_root) if project_root is not None else Path.cwd()
+    root = root.resolve()
+    rows = entries if entries is not None else written_results_html()
+    if _dry.exit_after_plan("multi_outcome_summary", [
+        f"root={root}",
+        f"entries={len(rows)}",
+        f"out={multi_outcome_summary_relpath()}",
+    ]):
+        return ""
+    if not rows:
+        print("  multi-outcome summary skipped: no official Results HTML registered")
+        return ""
+
+    summary_rel = multi_outcome_summary_relpath()
+    summary_path = (root / summary_rel).resolve()
+    # never allow landing on project-root console start page names
+    if summary_path.parent == root:
+        raise ValueError(
+            "multi-outcome summary must not write the project root; "
+            f"got {summary_rel!r}"
+        )
+    if summary_path.name.lower() in {"project.html", "console.html", "index.html"}:
+        raise ValueError(f"multi-outcome summary refuses console filename: {summary_path.name}")
+    summary_dir = summary_path.parent
+    summary_dir.mkdir(parents=True, exist_ok=True)
+
+    # preserve first-seen order; group pages under the same outcome
+    grouped: List[tuple[str, List[Dict[str, str]]]] = []
+    index: Dict[str, int] = {}
+    for row in rows:
+        key = str(row.get("outcome") or row.get("title") or "outcome").strip() or "outcome"
+        if key not in index:
+            index[key] = len(grouped)
+            grouped.append((key, []))
+        grouped[index[key]][1].append(row)
+
+    page_title = Path(MULTI_OUTCOME_SUMMARY_NAME).stem
+    parts: List[str] = [
+        f"<header>\n<h1>{_esc(page_title)}</h1>\n"
+        '<p class="note">Official multi-outcome summary assembled in the same pipeline run '
+        "from already-written per-outcome Results HTML. Numbers below are embedded from those "
+        "pages and are not recomputed here. Each outcome keeps its own official Results page.</p>\n"
+        "</header>",
+    ]
+    try:
+        from modules import __version__ as _mod_ver
+        from modules.provenance import collect as _prov_collect, format_html_note
+
+        _pkg = Path(__file__).resolve().parents[1]
+        parts.append(format_html_note(_prov_collect(_pkg, version=_mod_ver)))
+    except Exception:
+        pass
+
+    toc = ['<section><h2>Outcomes in this run</h2>', "<ol>"]
+    for outcome_name, _pages in grouped:
+        anchor = safe_dir_token(outcome_name)
+        toc.append(
+            f'<li><a href="#{_esc(anchor)}">{_esc(outcome_name)}</a> '
+            f"({len(_pages)} official page{'s' if len(_pages) != 1 else ''})</li>"
+        )
+    toc.append("</ol></section>")
+    parts.append("\n".join(toc))
+
+    for outcome_name, pages in grouped:
+        anchor = safe_dir_token(outcome_name)
+        block = [
+            f'<section id="{_esc(anchor)}">',
+            f"<h2>Outcome: {_esc(outcome_name)}</h2>",
+        ]
+        for i, row in enumerate(pages, 1):
+            src_path = Path(str(row.get("path") or ""))
+            if not src_path.is_file():
+                block.append(
+                    f'<p class="note warn">Missing official page: {_esc(src_path)}</p>'
+                )
+                continue
+            page_dir = src_path.parent
+            try:
+                rel_official = Path(os.path.relpath(src_path, summary_dir)).as_posix()
+            except ValueError:
+                rel_official = src_path.as_posix()
+            title = str(row.get("title") or src_path.stem)
+            html_text = src_path.read_text(encoding="utf-8")
+            fragment = _official_body_fragment(html_text, page_dir, summary_dir)
+            block.append(f"<h3>{_esc(title)}</h3>")
+            block.append(
+                f'<p class="note">Official page: '
+                f'<a href="{_esc(rel_official)}">{_esc(src_path.name)}</a></p>'
+            )
+            block.append(
+                f'<div class="embedded-official" data-outcome="{_esc(outcome_name)}" '
+                f'data-source="{_esc(src_path.name)}">\n{fragment}\n</div>'
+            )
+            if i < len(pages):
+                block.append("<hr>")
+        block.append("</section>")
+        parts.append("\n".join(block))
+
+    css = _report_css()
+    # small extra rule for embedded blocks
+    css = css.replace(
+        "</style>",
+        ".embedded-official{border:1px solid var(--br);padding:.8rem 1rem 1.2rem;"
+        "margin:.6rem 0 1.4rem;background:var(--soft)}"
+        ".embedded-official header{margin-top:.4rem}"
+        "</style>",
+        1,
+    )
+    full_html = (
+        '<!DOCTYPE html>\n<html lang="en" data-bg="night">\n<head>\n<meta charset="UTF-8">\n'
+        '<meta name="viewport" content="width=device-width, initial-scale=1.0">\n'
+        f"<title>{_esc(page_title)}</title>\n{_report_theme_boot()}{css}\n</head>\n<body>\n"
+        f"{_report_theme_bar()}\n\n"
+        + "\n\n".join(parts)
+        + "\n\n</body>\n</html>"
+    )
+
+    from modules.utils import dry_run as _dry_write
+
+    if _dry_write.skip_write(str(summary_path), what="multi-outcome summary html"):
+        return full_html
+    summary_path.write_text(full_html, encoding="utf-8")
+    print(
+        f"  {MULTI_OUTCOME_SUMMARY_DIR}/{MULTI_OUTCOME_SUMMARY_NAME} "
+        f"({len(full_html.encode('utf-8'))} bytes; {len(rows)} official page(s))"
+    )
+    return full_html
+
 
 
 def _report_theme_boot() -> str:

@@ -166,6 +166,17 @@ def is_results_html_name(filename: str) -> bool:
     return stem.startswith("results") and len(stem) > len("results")
 
 
+# 多结局汇总页：独立终点夹，不落工程根、不撞 {project}.html 控制台起始页。
+# find_results / is_results_html_name 可列到 ResultsMultiOutcome.html。
+MULTI_OUTCOME_SUMMARY_DIR = "MultiOutcome"
+MULTI_OUTCOME_SUMMARY_NAME = "ResultsMultiOutcome.html"
+
+
+def multi_outcome_summary_relpath() -> str:
+    """相对工程根的多结局汇总 Results HTML 路径。"""
+    return f"{MULTI_OUTCOME_SUMMARY_DIR}/{MULTI_OUTCOME_SUMMARY_NAME}"
+
+
 def pair_dir_name(pos_disp: str, neg_disp: str) -> str:
     """结果子目录：阳性展示名_vs_阴性展示名。"""
     return f"{safe_dir_token(pos_disp)}_vs_{safe_dir_token(neg_disp)}"
