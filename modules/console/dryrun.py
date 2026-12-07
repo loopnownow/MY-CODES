@@ -175,6 +175,21 @@ def plan_dry_dests(merged: dict[str, Any], preview: dict[str, Any]) -> list[dict
                 "n": _pair_n(preview, pos, neg, outcome),
                 "tabs": tabs,
             })
+
+    if len(outcomes) > 1:
+        from modules.config.outcome import multi_outcome_summary_relpath
+        rows.append({
+            "outcome": "(multi-outcome summary)",
+            "pair": None,
+            "pos": "",
+            "neg": "",
+            "disp_pos": "",
+            "disp_neg": "",
+            "dest": "MultiOutcome",
+            "html": multi_outcome_summary_relpath(),
+            "n": "",
+            "tabs": False,
+        })
     return rows
 
 def _td_roc_name_list(value: Any) -> list[str]:

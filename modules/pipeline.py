@@ -60,7 +60,11 @@ from modules.stats.correlation import (
     take_group_rows,
     take_group_values,
 )
-from modules.stats.report import generate_results_html
+from modules.stats.report import (
+    clear_written_results_html,
+    generate_multi_outcome_summary_html,
+    generate_results_html,
+)
 from modules.stats.models import build_nomogram
 from modules.stats.curves_calibration import plot_calibration
 from modules.stats.curves_dca import plot_dca
@@ -2845,6 +2849,7 @@ def main(argv: list[str] | None = None) -> None:
         print("=" * 70)
         print(f"  MULTI-OUTCOME PIPELINE  |  n_outcomes={len(outcomes)}")
         print("=" * 70)
+        clear_written_results_html()
         for i, outcome in enumerate(outcomes, 1):
             print(f"\n>>> [{i}/{len(outcomes)}] OUTCOME = {outcome}")
             cfg.set_outcome(outcome)
@@ -2859,6 +2864,8 @@ def main(argv: list[str] | None = None) -> None:
         print("\n" + "=" * 70)
         print("  ALL OUTCOMES COMPLETE")
         print("=" * 70)
+        if len(outcomes) > 1:
+            generate_multi_outcome_summary_html()
     except Exception:
         import traceback
         traceback.print_exc()
