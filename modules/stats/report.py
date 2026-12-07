@@ -3185,6 +3185,7 @@ def generate_results_html(data, res_all, res_train=None, res_test=None,
     with open(html_path, "w", encoding="utf-8") as f:
         f.write(full_html)
     print(f"  {html_name} ({len(full_html.encode('utf-8'))} bytes)")
+    _register_written_results_html(html_path, outcome=src, title=page_title)
     _cleanup_unreferenced_pngs(html_path, out_dir)
     if _SAVE_TABLES_ON:
         _write_tables_xlsx(out_dir, page_title)
