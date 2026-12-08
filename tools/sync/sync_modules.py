@@ -42,7 +42,7 @@ from modules.config.ini_io import read_ini, write_ini  # noqa: E402
 
 GOLD = STATS_ROOT / "modules"
 SHIM = Path(__file__).resolve().parent / "project-shim"  # 随本脚本一起搬
-BAK_ROOT = Path(os.environ.get("DEL_ROOT") or r"D:\MyProjects\.Del") / "harvested" / "modules_bak"  # t1490u
+BAK_ROOT = Path(os.environ.get("DEL_ROOT") or r"D:\MyProjects\.Del") / "harvested" / "modules_bak"  # 仅临时/备份（sync 换下的旧件）；非活依赖路径 t1490u
 # 2026-10-25：_code 副本已退役（指针见 02-data-processing\stats-analysis\README.md），
 # 不再有 GOLD↔MASTER 双份；GOLD 即主库 modules 本身。
 
@@ -83,7 +83,7 @@ STRAY_DIRS = ("stats", "utils")
 
 
 def _stash(path: Path, bak: Path, proj: Path) -> None:
-    r"""Never delete: move path into bak (under {DEL} = <GROK_ROOT>\.Del), keeping its project-relative path."""
+    r"""Never delete: move path into bak under {DEL}/harvested (临时/备份 only), keeping its project-relative path."""
     dest = bak / path.relative_to(proj)
     k = 1
     while dest.exists():

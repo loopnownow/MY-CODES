@@ -3186,6 +3186,12 @@ def generate_results_html(data, res_all, res_train=None, res_test=None,
         f.write(full_html)
     print(f"  {html_name} ({len(full_html.encode('utf-8'))} bytes)")
     _register_written_results_html(html_path, outcome=src, title=page_title)
+    try:
+        from modules.utils.html_to_pdf import write_results_pdf
+
+        write_results_pdf(html_path)
+    except Exception as _pdf_exc:  # noqa: BLE001 — never block HTML delivery
+        print(f"  ⚠ results pdf skipped: {_pdf_exc}")
     _cleanup_unreferenced_pngs(html_path, out_dir)
     if _SAVE_TABLES_ON:
         _write_tables_xlsx(out_dir, page_title)
@@ -3373,6 +3379,12 @@ def generate_multi_outcome_summary_html(
         f"  {MULTI_OUTCOME_SUMMARY_DIR}/{MULTI_OUTCOME_SUMMARY_NAME} "
         f"({len(full_html.encode('utf-8'))} bytes; {len(rows)} official page(s))"
     )
+    try:
+        from modules.utils.html_to_pdf import write_results_pdf
+
+        write_results_pdf(summary_path)
+    except Exception as _pdf_exc:  # noqa: BLE001 — never block HTML delivery
+        print(f"  ⚠ results pdf skipped: {_pdf_exc}")
     return full_html
 
 

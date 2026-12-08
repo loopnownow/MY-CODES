@@ -38,7 +38,21 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
 ROOT = os.environ.get("ROOT", "")
-DEL_ROOT = os.path.join(ROOT, "_Del", "_by-function")
+
+def _resolve_del_by_function() -> str:
+    """Park root for moved originals: env DEL_ROOT/{DEL} first, else <ROOT>/_Del.
+
+    Do not hard-require L:/_Del as the only default (zone-del: align with {DEL}).
+    """
+    del_env = (os.environ.get("DEL_ROOT") or "").strip()
+    if del_env:
+        return os.path.join(del_env, "_by-function")
+    root = (ROOT or "").strip()
+    if root:
+        return os.path.join(root, "_Del", "_by-function")
+    return os.path.join(os.environ.get("TEMP", "."), "L-offload-_Del", "_by-function")
+
+DEL_ROOT = _resolve_del_by_function()
 G_ROOT = os.environ.get("G_ROOT", "")          # 处理后盘：外迁件落 G:\_offload\<batch>\<family>\<project>\
 
 TABLE_EXT = {".csv", ".xlsx", ".xls", ".docx", ".doc", ".pdf", ".tsv", ".html", ".htm", ".md", ".txt"}
@@ -255,7 +269,7 @@ def main() -> int:
     ap.add_argument("--scan-image", action="store_true",
                     help="也扫 image\\ / roi\\ 内部（默认整棵跳过，仅用于清理结果件）")
     ap.add_argument("--batch", default="L-offload-" + datetime.now().strftime("%Y%m%d"))
-    ap.add_argument("--out", default="", help="计划报告目录；缺省 L:\\_Del\\_by-function\\<batch>")
+    ap.add_argument("--out", default="", help="计划报告目录；缺省 {DEL_ROOT}/<batch>（DEL_ROOT 环境变量或 <ROOT>/_Del/_by-function）")
     ap.add_argument("--to-del-limit", type=int, default=1,
                     help="工程总量 < 该值(GiB)时原件仍进 _Del；≥ 则校验后直删，只留台账")
     args = ap.parse_args()

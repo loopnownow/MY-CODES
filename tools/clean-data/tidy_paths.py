@@ -7,7 +7,7 @@
 
     脚本   → tools\\clean-data\\                       本包（{code_stats}）
     数据   → <GROK_ROOT>\\<阶段>\\<子工程>\\            如 <GROK_ROOT>\\drafting\\lxj_AN
-    临时   → <GROK_ROOT> 之外的 {DEL} 根              所有子工程共用，只搬不删（DEL_ROOT 可覆盖）
+    临时   → <GROK_ROOT> 之外的 {DEL} 根              临时/备份共用根，只搬不删（DEL_ROOT 可覆盖；活 runtime 见 DB_RUNTIME）
 
 ORAD_ROOT（准备中课题根）::
 
@@ -69,7 +69,8 @@ def _resolve_grok_root(orad: Path) -> Path:
 
 
 GROK_ROOT: Path = _resolve_grok_root(ORAD_ROOT)
-#: 全子工程共用的临时/删除区（2026-11-08 t1794u 起与 `{DEL}` 对齐为 `<lab_root>\.Del`；旧名 `0del`；环境变量 DEL_ROOT 可覆盖）
+#: 全子工程共用的临时/删除区（与 `{DEL}` 对齐；环境变量 DEL_ROOT 可覆盖）。
+#: 仅临时/备份/park；活工作默认走 `{RAW}/_lab/db-runtime`（DB_RUNTIME），不得把活路径默认落此处。
 DEL_ROOT: Path = Path(os.environ.get("DEL_ROOT") or r"D:\MyProjects\.Del")
 #: 历史 `0del` 源表根。`0del` 已于 2026-11 全部并入 `{DEL}` 并退役；脚本不再写死旧布局。
 #: 2026-11-13 t20261113l：原默认落在 `{DEL}\_by-project\downloads-ssd-20261108`（暂存区，

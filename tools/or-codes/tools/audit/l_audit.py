@@ -24,7 +24,7 @@
   INDEX     _index.csv 漂移（登记路径不存在 / 工程未登记）
 
 用法（默认只读；报告写 --out，不触碰数据）：
-  python l_audit.py --family CC,RDL --out L:\\_Del\\_by-function\\L-struct-20261121
+  python l_audit.py --family CC,RDL --out <dir>   # 报告目录；可用 %DEL_ROOT%\_by-function\... 或系统临时目录
   python l_audit.py --all --max-files 50000 --out <dir>
   python l_audit.py --all --check-index --out <dir>
   python l_audit.py --all --out <dir> --resume          # 跳过报告里已出现的家族

@@ -2,9 +2,10 @@
 
 Eighteen legacy `.m` files (16 T1-VBM plus 2 fMRI skeletons) were parked in
 `{DEL}/_by-function/preprocess-imaging-matlab-cat12-t2651u` on 2026-12-03
-(t2651u).  They are no longer in the checkout.  This map stays as a historical
-index: entries say whether a function was kept, wrapped, or superseded for the
-new chain, and `status` is `parked`.
+(t2651u).  They are no longer in the checkout.  That `{DEL}/_by-function/...`
+path is historical park evidence only — not a live dependency or default runtime
+root.  This map stays as a historical index: entries say whether a function was
+kept, wrapped, or superseded for the new chain, and `status` is `parked`.
 """
 
 from __future__ import annotations
