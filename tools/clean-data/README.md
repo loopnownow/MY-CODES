@@ -4,7 +4,7 @@
 **扁平布局**：脚本按**作用**命名，直接放在 `data-processing\clean-data\` 下；不建课题子工程目录。  
 课题差异用 `--profile` / 环境变量 / 文件顶部 CONFIG，不靠文件夹分叉。
 
-临时文件 → `D:\MyProjects\.Del\`（`{DEL}`；`tidy_paths.DEL_ROOT`，可用环境变量 `DEL_ROOT` 覆盖）；要留下的说明和表 → 课题 `ref/`。
+临时/备份 → `D:\MyProjects\.Del\`（`{DEL}`；`tidy_paths.DEL_ROOT`，可用环境变量 `DEL_ROOT` 覆盖）；活工作/建库 runtime → `{RAW}/_lab/db-runtime`（`DB_RUNTIME` 可覆盖）；要留下的说明和表 → 课题 `ref/`。
 
 ## 布局（现用）
 
@@ -104,7 +104,8 @@ python %GROK_ROOT%\_GitHub\MY-CODES\tools\clean-data\fill_cln_from_discharge.py 
 ```
 子工程根 = <PROFILE_ENV> → 设了 ORAD_ROOT 类变量时 <ORAD_ROOT>\<目录名> → 否则 %GROK_ROOT%\<阶段>\<目录名>（找不到或重名即报错）
 ORAD_ROOT = ZERAD_ROOT → ORAD_ROOT → MS_ORAD_ROOT → %GROK_ROOT%\drafting（不存在即报错）
-.Del      = D:\MyProjects\.Del（DEL_ROOT 可覆盖；与脚本备份同址）
+.Del      = D:\MyProjects\.Del（DEL_ROOT 可覆盖；临时/备份同址；活 runtime 不在此）
+db-runtime = {RAW}/_lab/db-runtime（DB_RUNTIME 可覆盖；建库/新批次活根）
 ```
 
 | profile | 环境变量 | 目录名（在阶段目录下查找） |

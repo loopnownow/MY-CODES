@@ -44,7 +44,7 @@ _rad = os.environ.get("ZERAD_ROOT") or os.environ.get("ORAD_ROOT")
 
 STAGE_ROOTS = [Path(_rad)] if _rad else stage_root_dirs(GROK_ROOT, include_drafting=True)
 
-TMP_DIR = Path(os.environ.get("DEL_ROOT") or r"D:\MyProjects\.Del") / "harvested" / "smoke"  # 临时输出落 {DEL} 的 harvested 档（.Del 根保持只有三档；见 My rule.md §5.3）
+TMP_DIR = Path(os.environ.get("DEL_ROOT") or r"D:\MyProjects\.Del") / "harvested" / "smoke"  # 仅临时/备份：smoke 输出落 {DEL}/harvested（非活工作路径；见 zone-del）
 
 # Projects that must carry INPUT and DO_EXCLUDE_SAMPLES in ref/settings.ini.
 

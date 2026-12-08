@@ -7,7 +7,7 @@
 - 档内表格：`--share-archives` 解到 staging 后入库，
   doc.rel_path = <FAM>/__zip[/<类>]/<档名>/<成员>，台账另记 archive/member
 - 叶内只留 目录说明.md；`--strict-leaf` 入库后校验残留
-- 原件移 {DEL}/_by-function/<batch>/originals/<code>/<family>/<leaf>/
+- 原件入 {RAW}/_lab/db-runtime/<batch>/originals/<code>/<family>/<leaf>/（新批次走 runtime；勿默认移 {DEL}）
 - 去重三层：sha → 整表（重复/子集）→ 行级；保真：每张 sheet zlib(TSV) 存 blob；
   整洁表（表头可识别、列数 ≤40）另入 fact 长表
 - 溯源：doc 记源相对路径/sha/行数；去重关系进 sheet_dup

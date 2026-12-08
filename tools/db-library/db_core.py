@@ -29,8 +29,8 @@ from common import ledger_write, norm, read_any, sha256
 # C1 公网路径门：本机默认值必须能被环境变量覆盖（DB_ROOT / DB_RUNTIME / DEL_ROOT），公开仓不写死盘符。
 DEFAULT_DB_ROOT = Path(os.environ.get("DB_ROOT") or r"D:\MyProjects\_DataBase")
 DEL = Path(os.environ.get("DEL_ROOT") or r"D:\MyProjects\.Del")
-DEL_ROOT = DEL / "harvested"      # 台账/历史：批次搬进终弃档后 verify_db 仍能找到
-WORK_ROOT = Path(os.environ.get("DB_RUNTIME") or (DEFAULT_DB_ROOT / "_lab" / "db-runtime"))  # 新批次/工作默认
+DEL_ROOT = DEL / "harvested"      # 仅台账/历史（终弃档）；活工作不得默认落此处
+WORK_ROOT = Path(os.environ.get("DB_RUNTIME") or (DEFAULT_DB_ROOT / "_lab" / "db-runtime"))  # 新批次/活工作默认（保持）
 
 
 def batch_dir(name: str, root: Path | None = None) -> Path:
@@ -77,7 +77,7 @@ LEAF_EXCEPTIONS = {"MHE_PA/lx_MHE_1"}
 
 # 现行口径（meta.rule 逐字；verify 按关键字校验）
 RULE_TEXT = ("深度去重：sha→整表(重复/子集)→行级；压缩档不入库（原档留 __zip，"
-             "档内表解出入库）；叶内只留说明；原件移 _DEL；"
+             "档内表解出入库）；叶内只留说明；原件入 db-runtime；"
              "行名一致按列合并、列名一致按行合并，均以较新数据为主；"
              "每叶只留一份现行源文件，内含长表与宽表，每表最多 5 个工作单；"
              "每项目至多长表与宽表各一，只收原始行列数据")
