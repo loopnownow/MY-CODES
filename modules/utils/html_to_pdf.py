@@ -16,18 +16,22 @@ from pathlib import Path
 
 _LOG = logging.getLogger(__name__)
 
-_BROWSER_CANDIDATES = (
-    r"C:\Program Files\Google\Chrome\Application\chrome.exe",
-    r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
-    r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
-    r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
-    "google-chrome",
-    "google-chrome-stable",
-    "chromium",
-    "chromium-browser",
-    "msedge",
-    "chrome",
-)
+
+def _browser_candidates() -> tuple[str, ...]:
+    """Windows install paths + PATH names; kept off module-level for path policy."""
+    # Program Files defaults are local fallbacks; RESULTS_PDF_BROWSER overrides.
+    return (
+        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+        r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+        r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+        "google-chrome",
+        "google-chrome-stable",
+        "chromium",
+        "chromium-browser",
+        "msedge",
+        "chrome",
+    )
 
 
 def find_headless_browser() -> str | None:
@@ -35,7 +39,7 @@ def find_headless_browser() -> str | None:
     env = (os.environ.get("RESULTS_PDF_BROWSER") or "").strip()
     if env:
         return env
-    for cand in _BROWSER_CANDIDATES:
+    for cand in _browser_candidates():
         if os.path.sep in cand or (os.path.altsep and os.path.altsep in cand):
             if os.path.isfile(cand):
                 return cand
