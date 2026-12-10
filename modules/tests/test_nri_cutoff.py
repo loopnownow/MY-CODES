@@ -4,7 +4,7 @@ from __future__ import annotations
 import numpy as np
 
 from modules.config.outcome import inherited_nri_old_is_explicit
-from modules.pipeline import nri_old_arms
+from modules.pipeline_core import nri_old_arms
 from modules.stats.nri_cir import _normalize_nri_cutoff, nri_from_probs
 
 
@@ -101,7 +101,7 @@ def test_roc_extra_names_fall_back_to_rad_sheet():
 
     import pandas as pd
 
-    from modules.pipeline import _vectors_for_roc_names
+    from modules.pipeline_core import _vectors_for_roc_names
 
     layer = SimpleNamespace(
         clin=pd.DataFrame({"age": [1.0, 2.0, 3.0]}),
@@ -118,7 +118,7 @@ def test_roc_extra_names_fall_back_to_rad_sheet():
     )
     assert "Left STG_Vgm" not in _vectors_for_roc_names(short, ["Left STG_Vgm"])
 def test_spec_to_prob_resolves_rad_score_display_name(monkeypatch):
-    from modules.pipeline import _spec_to_prob
+    from modules.pipeline_core import _spec_to_prob
     from modules.stats import radiomics as rad
 
     monkeypatch.setattr(rad, "SCORE_DISPLAY", {"CTA": "Eccentricity_index"}, raising=False)
@@ -145,7 +145,7 @@ def test_spec_to_prob_resolves_rad_score_display_name(monkeypatch):
 
 
 def test_nri_old_arms_splits_rad_score_names(monkeypatch):
-    from modules.pipeline import nri_old_arms
+    from modules.pipeline_core import nri_old_arms
     from modules.stats import radiomics as rad
 
     monkeypatch.setattr(rad, "SCORE_DISPLAY", {"CTA": "Eccentricity_index"}, raising=False)
@@ -162,7 +162,7 @@ def test_nri_old_arms_splits_rad_score_names(monkeypatch):
 def test_resolve_model_frame_accepts_rad_score_name(monkeypatch):
     import pandas as pd
 
-    from modules.pipeline import resolve_model_frame
+    from modules.pipeline_core import resolve_model_frame
     from modules.stats import radiomics as rad
 
     monkeypatch.setattr(rad, "SCORE_DISPLAY", {"CTA": "Eccentricity_index"}, raising=False)

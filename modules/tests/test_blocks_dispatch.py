@@ -84,7 +84,7 @@ def test_unknown_param_raises():
 
 def test_external_specs_carry_block_sheets(monkeypatch):
     """外验 spec 的 sheets 覆盖：未写的块回落到本工程块的工作表名。"""
-    from modules.pipeline import _resolve_external_specs
+    from modules.pipeline_core import _resolve_external_specs
 
     monkeypatch.setattr(cfg, "MODALITY_BLOCKS", [
         {"name": "A", "sheet": "A", "method": "lasso"},

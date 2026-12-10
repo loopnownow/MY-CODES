@@ -7,10 +7,10 @@ from types import SimpleNamespace
 import pandas as pd
 
 from modules import config as cfg
-from modules.pipeline import (
+from modules.pipeline import _apply_console_overlay
+from modules.pipeline_core import (
     CRITICAL_STEPS,
     RunStatus,
-    _apply_console_overlay,
     _overlay_unknown_keys,
 )
 from modules.stats.report import generate_results_html
