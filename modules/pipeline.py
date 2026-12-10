@@ -32,6 +32,7 @@ import argparse
 import io
 import os
 import sys
+import time
 from functools import partial
 from pathlib import Path
 from typing import Optional, TextIO
@@ -39,6 +40,7 @@ from typing import Optional, TextIO
 import pandas as pd
 
 from modules import config as cfg
+from modules import receipt
 
 from modules.config.ini_io import project_pipeline_dir
 from modules.stats import data_io
@@ -167,6 +169,7 @@ def run_pipeline(input_file: Optional[str] = None) -> None:
     input_file = input_file or cfg.INPUT
     cfg.ensure_output_dirs()
     run_status = RunStatus()
+    receipt.track(run_status)
     for key in list(_overlay_unknown_keys):
         run_status.warn(
             f"overlay:{key}",
@@ -403,6 +406,7 @@ def _apply_console_overlay() -> list[str]:
 
 
 def main(argv: list[str] | None = None) -> None:
+    started_at = time.time()
     parser = argparse.ArgumentParser(description="Radiomics + Clinical Pipeline")
     parser.add_argument(
         "--input", type=str, default=None,
@@ -540,6 +544,12 @@ def main(argv: list[str] | None = None) -> None:
         traceback.print_exc()
         code = 1
     finally:
+        # 运行回执：一次进程一份，落 ref/pipeline/；失败路径也留档（status=failed）
+        receipt.emit_run_receipt(
+            started_at=started_at,
+            finished_at=time.time(),
+            failed=bool(code),
+        )
         # 恢复 stdio 并关闭日志
         if log_f is not None:
             try:
