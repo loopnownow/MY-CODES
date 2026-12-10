@@ -1,6 +1,6 @@
 """sections_pointers.py — 从 `{lib_root}\\glossary\\index.csv` 生成各节 md 的指针表块。
 
-运行（2026-11-02 起在本仓 `{code_stats}\\tools\\vocab-harvest\\`，不再从 {DEL} 跑）：
+运行（2026-11-02 起在本仓 `{CODES}\\tools\\vocab-harvest\\`，不再从 {DEL} 跑）：
     python -B tools\\vocab-harvest\\sections_pointers.py            # dry-run
     python -B tools\\vocab-harvest\\sections_pointers.py --apply    # 写回 md
 

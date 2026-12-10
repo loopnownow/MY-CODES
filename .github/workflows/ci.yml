@@ -15,14 +15,6 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      # modules/tests/test_style_lint_dash.py reads the MY-SKILLS checkout at
-      # <repo parent>/MY-SKILLS (no silent fallback). On Actions the repo parent
-      # is RUNNER_WORKSPACE, so clone it as a sibling; cloning inside the tree
-      # would be scanned by the public-path test. Collection now skips this
-      # file when the sibling is missing, so local/fork runs no longer crash.
-      - name: checkout MY-SKILLS sibling
-        run: git clone --depth 1 https://github.com/loopnownow/MY-SKILLS.git "$env:RUNNER_WORKSPACE\MY-SKILLS"
-        continue-on-error: true
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
@@ -38,6 +30,4 @@ jobs:
       - name: manifest
         run: python -B tools/sync/gen_code_manifest.py --check
       - name: pytest
-        env:
-          SKILLS_ROOT: ${{ runner.workspace }}/MY-SKILLS
         run: python -m pytest -q -p no:cacheprovider

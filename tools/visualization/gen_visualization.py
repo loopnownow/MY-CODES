@@ -18,9 +18,9 @@ branch anchors against that map; semantic drift still needs human review.
 Usage (moved to MY-CODES tools/visualization on 2026-11-01, t1521u P3-A):
 
     $env:SKILLS_ROOT = "<MY-SKILLS>"     # registry / runtime-flow / gates / README / contract
-    python {code_stats}\tools\visualization\gen_visualization.py --out DIR
-    python {code_stats}\tools\visualization\gen_visualization.py --check
-    python {code_stats}\tools\visualization\gen_visualization.py \
+    python {CODES}\tools\visualization\gen_visualization.py --out DIR
+    python {CODES}\tools\visualization\gen_visualization.py --check
+    python {CODES}\tools\visualization\gen_visualization.py \
         --delta-against /path/to/base/viz --delta-out /tmp/delta.html
 """
 from __future__ import annotations

@@ -10,10 +10,11 @@ import os
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from modules.config.paths import DEFAULT_GROK_ROOT
+
 # Live stage folder under GROK_ROOT (was PREPARING_DIRNAME / "preparing").
 DRAFTING_DIRNAME = "drafting"
 PREPARING_DIRNAME = DRAFTING_DIRNAME  # back-compat alias; prefer DRAFTING_DIRNAME
-DEFAULT_GROK_ROOT = Path(r"D:\MyProjects")  # lab machine fallback (was D:\0Grok, t1791u); always prefer GROK_ROOT env
 # Live stage folders under GROK_ROOT. t1817u (2026-11-08): `in-review` was
 # renamed to `reviewing`; legacy spellings stay readable (see
 # LEGACY_STAGE_ALIASES) but new code must only write the canonical names.

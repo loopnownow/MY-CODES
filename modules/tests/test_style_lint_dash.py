@@ -7,23 +7,31 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import tempfile
 import unittest
 from pathlib import Path
 
-import pytest
-
 REPO = Path(__file__).resolve().parents[2]
-SKILLS = Path(
-    os.environ.get("SKILLS_ROOT") or os.environ.get("MY_SKILLS") or REPO.parent / "MY-SKILLS"
-).resolve()
-pytestmark = pytest.mark.needs_skills
-if not (SKILLS / "00_orchestrator").is_dir():
-    pytest.skip(
-        f"MY-SKILLS checkout not found at {SKILLS}; set SKILLS_ROOT",
-        allow_module_level=True,
-    )
 SCRIPT = REPO / "tools" / "orchestrator" / "style_lint.py"
 
+# The runtime linter reads its ban list from the skill tree, but this test only
+# asserts dash cadence. Use a synthetic minimal skill root so MY-CODES tests do
+# not need a MY-SKILLS checkout (and CI no longer clones one).
+SKILLS = Path(tempfile.mkdtemp(prefix="style-lint-skills-"))
+BAN_TERMS = SKILLS / "05_manuscript" / "base" / "vocab" / "L1" / "ban-terms.yaml"
+BAN_TERMS.parent.mkdir(parents=True, exist_ok=True)
+BAN_TERMS.write_text(
+    "always:\n"
+    "  - probe: delve\n"
+    "    pattern: delve\n"
+    "limited_policy:\n"
+    "  per_term: 1\n"
+    "  total: 3\n"
+    "limited:\n"
+    "  - probe: robust\n"
+    "    pattern: robust\n",
+    encoding="utf-8",
+)
 os.environ["SKILLS_ROOT"] = str(SKILLS)
 
 spec = importlib.util.spec_from_file_location("style_lint_under_test", SCRIPT)

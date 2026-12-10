@@ -5,7 +5,7 @@
 | 位置 | 职责 |
 |---|---|
 | `model-validation/*.py`（**扁平，无子目录**） | 建模队列、VAL_MODE 对比、泄漏检查、研究卡审计、插补 CLI |
-| `_code/02-data-processing/`（02 整理/清洗树，**不在本仓**） | raw→表（合并 / 补全 / 校验 / 抽取） |
+| `tools/clean-data/`（02 整理/清洗树，本仓 `tools/` 下） | raw→表（合并 / 补全 / 校验 / 抽取） |
 | `modules/utils/` | 无课题路径的库函数（`u_impute` 等）— **不接收本目录脚本** |
 
 ## 脚本

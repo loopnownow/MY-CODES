@@ -1,8 +1,8 @@
-"""C1: public-path policy — no accidental absolute lab-path sprawl.
+r"""C1: public-path policy — no accidental absolute lab-path sprawl.
 
-Allowlist the documented lab exception in modules.console.paths.DEFAULT_GROK_ROOT.
+Allowlist the documented lab exception in modules.config.paths.DEFAULT_GROK_ROOT.
 Everything else under the repo should prefer env / relative / example paths.
-Lab topology SSOT remains MY-SKILLS lab-paths.yaml (do not reinvent here).
+Lab topology SSOT remains {RULES}\paths.yaml (do not reinvent here).
 
 2026-11-06 QC: the old LAB_ABS missed the `{RAW}` (`00db`) and `{DEL}` (`0del`) roots
 and the `R&P` workspace, so hardcoded archive paths stayed green. Those roots are
@@ -26,6 +26,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 # Documented lab exception only (C1).
 ALLOW_FILES = {
+    "modules/config/paths.py",
     "modules/console/paths.py",
 }
 

@@ -2,7 +2,8 @@
 
 Public path policy (C1): prefer GROK_ROOT / STATS_ROOT / RAD_MODULES env and
 project settings.ini; do not hard-code lab drive letters outside the documented
-DEFAULT_GROK_ROOT lab exception in modules.console.paths.
+DEFAULT_GROK_ROOT lab exception in modules.config.paths (re-exported by
+modules.console.paths for existing console scripts).
 
 Redirecting the imported package via RAD_MODULES / MODULES_DIR is opt-in
 (RAD_MODULES_ALLOW_OVERRIDE=1). Without that flag the env/ini values are
