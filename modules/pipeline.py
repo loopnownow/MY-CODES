@@ -33,6 +33,7 @@ import io
 import os
 import re
 import sys
+from functools import partial
 from pathlib import Path
 from typing import Dict, List, Optional, TextIO
 
@@ -84,12 +85,12 @@ from modules.stats.val_mode import (
     resolve_val_mode,
     val_mode_label,
     refit_clinical_prob,
-    refit_radscore_ols,
     refit_combined_prob,
 )
 
 from modules.pipeline_core import (
     RunStatus,
+    _apply_train_radscore,
     _external_val_mode,
     _maybe_td_rocs,
     _nri_slug,
@@ -97,9 +98,11 @@ from modules.pipeline_core import (
     _prefit_feature_vectors,
     _resolve_external_specs,
     _roc_model_name_is_score,
+    _score_payload,
     _spec_to_prob,
     _subgroup_eval_mode,
     _subgroup_val_mode,
+    _validation_radscore,
     _vectors_for_roc_names,
     build_models,
     empty_radiomics_result,
@@ -264,68 +267,11 @@ def run_pipeline(input_file: Optional[str] = None) -> None:
     src = getattr(res_train["clin"], "select_source", None) or ""
     print(f"  Train selected clinical ({src or 'none'}, for ROC/Combined/Test): {train_clin_feat}")
 
-    def _score_payload(rad_res):
-        """ROC / 列线图：只有一份 RadScore 时仍传数组；分类后传 {分数名: 数组}。"""
-        smap = radiomics.score_map(rad_res) if rad_res is not None else {}
-        if not smap:
-            return None
-        grouped = bool(list(getattr(rad_res, "groups", None) or []))
-        if not grouped and set(smap) == {"RadScore"}:
-            return smap["RadScore"]
-        return smap
-
-    def _apply_train_radscore(layer: data_io.DataLayer) -> radiomics.RadiomicsResult:
-        """用 TRAIN 公式在验证层 / 全队列计算 RadScore（不重新筛选）。"""
-        rad = res_train["rad"]
-        if list(getattr(rad, "groups", None) or []):
-            return radiomics.apply_locked_result(rad, layer.rad)
-        if len(rad.features) == 0 or rad.betas is None or rad.intercept is None:
-            return empty_radiomics_result()
-        rs = radiomics.apply_locked_radscore(rad, layer.rad)
-        return radiomics.RadiomicsResult(
-            features=list(rad.features), coefs=rad.coefs, radscore=rs,
-            intercept=rad.intercept, betas=rad.betas, ols=None,
-            lambda_used=rad.lambda_used, formula_df=rad.formula_df,
-            formula_text=rad.formula_text,
-            method=str(getattr(rad, "method", "") or "lasso"),
-            preprocess=getattr(rad, "preprocess", None),
-            score_name=getattr(rad, "score_name", None),
-            score_fit=str(getattr(rad, "score_fit", "logit") or "logit"),
-        )
-
-    def _validation_radscore(layer: data_io.DataLayer, applied):
-        """重新拟合：LASSO 重估原始尺度 OLS；Logistic 锁定特征和训练集标准化，只重估系数。"""
-        rad = res_train["rad"]
-        if list(getattr(rad, "groups", None) or []):
-            refit = radiomics.refit_locked_result(rad, layer.rad, layer.label)
-            return radiomics.score_map(refit) or None
-        rs = None if applied is None else applied.radscore
-        feats = list(rad.features or [])
-        if not feats:
-            return rs
-        if str(getattr(rad, "method", "") or "") == "logistic":
-            if str(getattr(rad, "score_fit", "logit") or "logit") == "ols":
-                rs_new = refit_radscore_ols(layer.rad, layer.label, feats)
-                if rs_new is None:
-                    print("  ⚠ RadScore OLS refit failed — keep train formula")
-                    return rs
-                print(f"  Refit RadScore OLS ({len(feats)} locked features, raw scale)")
-                return rs_new
-            rs_new = radiomics.refit_radscore_logistic(rad, layer.rad, layer.label)
-            if rs_new is None:
-                print("  ⚠ RadScore logistic refit failed — keep train formula")
-                return rs
-            print(f"  Refit RadScore logistic ({len(feats)} locked features, train scaling)")
-            return rs_new
-        rs_new = refit_radscore_ols(layer.rad, layer.label, feats)
-        if rs_new is None:
-            print("  ⚠ RadScore refit failed — keep train formula")
-            return rs
-        print(f"  Refit RadScore OLS ({len(feats)} locked features)")
-        return rs_new
+    # 训练公式在本层的绑定：radscore 计算已移到 pipeline_core（res_train 显式传参）
+    apply_train_rad = partial(_apply_train_radscore, res_train=res_train)
 
     # 全队列 RadScore = train 公式应用（供 IDI / correlation / combined score）
-    rad_all_applied = _apply_train_radscore(data.all)
+    rad_all_applied = _apply_train_radscore(data.all, res_train)
     res_all["rad"] = rad_all_applied
     if data.all.rad is not None and not data.all.rad.empty:
         with run_status.guard("table2_all"):
@@ -364,7 +310,7 @@ def run_pipeline(input_file: Optional[str] = None) -> None:
         print("\n" + "━" * 70)
         print(f"LAYER: TEST (internal) — features locked to TRAIN  [{val_mode}]")
         print("━" * 70)
-        rad_test_formula = _apply_train_radscore(data.test)
+        rad_test_formula = _apply_train_radscore(data.test, res_train)
         if radiomics.score_map(rad_test_formula):
             nfeat = len(radiomics.selected_feature_names(rad_test_formula))
             print(f"  Test RadScore from {nfeat} train features")
@@ -861,7 +807,7 @@ def run_pipeline(input_file: Optional[str] = None) -> None:
                 if rad_res_layer is not None and p_map:
                     rad_res_layer.score_probs = p_map
                 return p_c, p_map.get("RadScore"), p_comb, scores or None
-            rs = _validation_radscore(layer, rad_res_layer)
+            rs = _validation_radscore(layer, rad_res_layer, res_train)
             p_c = None
             if train_clin_feat:
                 p_c = refit_clinical_prob(layer.clin, layer.label, train_clin_feat)
@@ -1025,7 +971,7 @@ def run_pipeline(input_file: Optional[str] = None) -> None:
                 subgroup_results = _run_subgroup_eval(
                     data=data,
                     res_test=res_test,
-                    apply_radscore=_apply_train_radscore,
+                    apply_radscore=apply_train_rad,
                     score_layer=_val_scores,
                     merged_roc=_merged_roc_models,
                     add_dca=_add_reader_to_dca,
@@ -1038,7 +984,7 @@ def run_pipeline(input_file: Optional[str] = None) -> None:
             try:
                 external_results = _run_external_eval(
                     layers=external_layers,
-                    apply_radscore=_apply_train_radscore,
+                    apply_radscore=apply_train_rad,
                     score_layer=_val_scores,
                     merged_roc=_merged_roc_models,
                     add_dca=_add_reader_to_dca,
@@ -1242,7 +1188,7 @@ def run_pipeline(input_file: Optional[str] = None) -> None:
         for ds_label, layer, rad_layer in val_jobs_nc:
             rs = _score_payload(rad_layer)
             if val_mode == "refit":
-                rs = _validation_radscore(layer, rad_layer)
+                rs = _validation_radscore(layer, rad_layer, res_train)
             ml_e = _merged_roc_models(layer, rs, rad_res=rad_layer)
             if ml_e:
                 plot_roc(ml_e, layer.label, dataset_label=ds_label, val_mode=val_mode)
@@ -1252,14 +1198,14 @@ def run_pipeline(input_file: Optional[str] = None) -> None:
             return None, None, None
 
         def _refit_nc(layer, rad_res):
-            return None, None, None, _validation_radscore(layer, rad_res)
+            return None, None, None, _validation_radscore(layer, rad_res, res_train)
 
         if _subgroup_eval_mode():
             with run_status.guard("subgroup"):
                 subgroup_results = _run_subgroup_eval(
                     data=data,
                     res_test=res_test,
-                    apply_radscore=_apply_train_radscore,
+                    apply_radscore=apply_train_rad,
                     score_layer=_score_nc,
                     merged_roc=_merged_roc_models,
                     add_dca=None,
@@ -1270,7 +1216,7 @@ def run_pipeline(input_file: Optional[str] = None) -> None:
             with run_status.guard("external"):
                 external_results = _run_external_eval(
                     layers=external_layers,
-                    apply_radscore=_apply_train_radscore,
+                    apply_radscore=apply_train_rad,
                     score_layer=_score_nc,
                     merged_roc=_merged_roc_models,
                     add_dca=None,
