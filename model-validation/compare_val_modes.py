@@ -35,7 +35,7 @@ import statsmodels.api as sm
 from modules import config as cfg
 from modules.config import settings as S
 from modules.stats import data_io
-from modules.pipeline import run_analysis, build_models
+from modules.pipeline_core import run_analysis, build_models
 from modules.stats.models import build_nomogram
 from modules.stats.curves_roc import plot_roc, ROC_METRICS
 from modules.stats.val_mode import (

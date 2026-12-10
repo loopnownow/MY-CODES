@@ -113,7 +113,7 @@ def test_img_tag_embeds_when_figure_gate_on(monkeypatch, tmp_path: Path):
 
 
 def test_ipcw_on_skips_landmark_when_landmark_off(monkeypatch):
-    import modules.pipeline as pl
+    from modules.pipeline_core import _maybe_td_rocs
     monkeypatch.setattr(cfg, "DO_LANDMARK_ROC", False, raising=False)
     monkeypatch.setattr(cfg, "DO_TIME_DEPENDENT_ROC", True, raising=False)
     hits = {"lm": 0, "ipcw": 0}
@@ -137,13 +137,13 @@ def test_ipcw_on_skips_landmark_when_landmark_off(monkeypatch):
             "status": [0.0, 1.0],
         }
 
-    pl._maybe_td_rocs("train", {"RadScore": [0.1, 0.9]}, Layer())
+    _maybe_td_rocs("train", {"RadScore": [0.1, 0.9]}, Layer())
     assert hits["lm"] == 0
     assert hits["ipcw"] == 1
 
 
 def test_both_roc_keys_run_landmark_and_ipcw(monkeypatch):
-    import modules.pipeline as pl
+    from modules.pipeline_core import _maybe_td_rocs
     monkeypatch.setattr(cfg, "DO_LANDMARK_ROC", True, raising=False)
     monkeypatch.setattr(cfg, "DO_TIME_DEPENDENT_ROC", True, raising=False)
     hits = {"lm": 0, "ipcw": 0}
@@ -175,13 +175,13 @@ def test_both_roc_keys_run_landmark_and_ipcw(monkeypatch):
             "status": [1.0, 0.0],
         }
 
-    pl._maybe_td_rocs("train", {"RadScore": [0.1, 0.9]}, Layer())
+    _maybe_td_rocs("train", {"RadScore": [0.1, 0.9]}, Layer())
     assert hits["lm"] == 1
     assert hits["ipcw"] == 1
 
 
 def test_external_missing_ipcw_skips_and_keeps_landmark(monkeypatch):
-    import modules.pipeline as pl
+    from modules.pipeline_core import _maybe_td_rocs
     monkeypatch.setattr(cfg, "DO_LANDMARK_ROC", True, raising=False)
     monkeypatch.setattr(cfg, "DO_TIME_DEPENDENT_ROC", True, raising=False)
     hits = {"lm": 0}
@@ -203,7 +203,7 @@ def test_external_missing_ipcw_skips_and_keeps_landmark(monkeypatch):
         }
         ipcw = None
 
-    pl._maybe_td_rocs("ext_ext", {"RadScore": [0.1, 0.9]}, Layer(), ipcw_required=False)
+    _maybe_td_rocs("ext_ext", {"RadScore": [0.1, 0.9]}, Layer(), ipcw_required=False)
     assert hits["lm"] == 1
 
 
@@ -234,7 +234,7 @@ def test_external_section_shows_missing_ipcw_note(monkeypatch):
 
 
 def test_train_missing_ipcw_still_raises(monkeypatch):
-    import modules.pipeline as pl
+    from modules.pipeline_core import _maybe_td_rocs
     monkeypatch.setattr(cfg, "DO_LANDMARK_ROC", False, raising=False)
     monkeypatch.setattr(cfg, "DO_TIME_DEPENDENT_ROC", True, raising=False)
 
@@ -243,4 +243,4 @@ def test_train_missing_ipcw_still_raises(monkeypatch):
         ipcw = None
 
     with pytest.raises(ValueError, match="没有 IPCW"):
-        pl._maybe_td_rocs("train", {"RadScore": [0.1, 0.9]}, Layer())
+        _maybe_td_rocs("train", {"RadScore": [0.1, 0.9]}, Layer())
