@@ -1,10 +1,11 @@
-"""流程步骤层（20261210b 拆分批 1：从 run_pipeline 抽出的独立步骤）。
+"""流程步骤层：从 run_pipeline 抽出的独立步骤。
 
 内容
 ----
 - ``PipelineContext``：一次 ``run_pipeline``（单个 outcome / pair）的可变上下文。
 - ``phase_*``：一个统计步骤一个函数，按 run_pipeline 的调用顺序排列。
-- 本批抽出：误分类（G）、结局面板（M）、控制台汇总（N）、HTML 收尾（Q）。
+- 覆盖：装载 / RadScore / 误分类 / 联合模型（列线图、验证循环、NRI·IDI）/ 相关 /
+  生存 / advanced / 拼板 / 汇总 / 读者一致性 / 关联 / HTML 收尾。
 
 约定
 ----

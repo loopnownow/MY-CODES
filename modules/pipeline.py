@@ -9,9 +9,9 @@ modules.pipeline — 主管线
     4. COMBINED — Nomogram / ROC / Cal / DCA / NRI
     5. Advanced + Results{子项目}.html
 
-结构（20261210b 拆分批 0a 起）：
+结构（三层，单向依赖）：
     引擎原语（RunStatus / 分数与模型 / run_analysis / NRI 与验证切点解析）→ modules.pipeline_core
-    流程步骤（各 phase 函数）→ modules.pipeline_phases（批 0b 建；此前仍在 run_pipeline 内）
+    流程步骤（12 个 phase + 联合模型主路径）→ modules.pipeline_phases
     本文件只留 CLI / main / console overlay / 结局与配对解析 / 薄编排
     单向依赖：modules.pipeline → modules.pipeline_phases → modules.pipeline_core
 
@@ -279,14 +279,6 @@ def run_pipeline(input_file: Optional[str] = None) -> None:
     phase_assoc(ctx)
 
     phase_emit_results(ctx)
-
-
-
-
-
-
-
-
 
 
 def _resolve_pairwise() -> list[tuple[str, str]]:
