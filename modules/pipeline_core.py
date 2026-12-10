@@ -27,6 +27,7 @@
 """
 from __future__ import annotations
 
+import re
 from contextlib import contextmanager
 from typing import Dict, List, Optional
 
@@ -599,6 +600,37 @@ def _merged_roc_models(layer: data_io.DataLayer, radscore, roc_clin_feats,
         ml = {k: v for k, v in ml.items()
               if not _roc_model_name_is_score(str(k), score_names)}
     return ml
+
+
+# ═════════════════════════════════════════════════════════════════
+# 配对字符串解析（PAIRWISE_GROUPS：whitespace-bounded "vs"）
+# ═════════════════════════════════════════════════════════════════
+# Pair separator: whitespace-bounded "vs" / "vs.", case-insensitive.
+# Names that merely contain the substring "vs" (Canvas, Ravs) must not split.
+_PAIR_SEP = re.compile(r"\s+vs\.?\s+", flags=re.IGNORECASE)
+
+
+def _split_pair(text: str) -> tuple[str, str] | None:
+    parts = _PAIR_SEP.split(str(text).strip(), maxsplit=1)
+    if len(parts) != 2:
+        return None
+    a, b = parts[0].strip(), parts[1].strip()
+    return (a, b) if a and b and a != b else None
+
+
+def _parse_pairwise(raw) -> list[tuple[str, str]]:
+    pairs: list[tuple[str, str]] = []
+    for item in list(raw or []):
+        if isinstance(item, (list, tuple)) and len(item) >= 2:
+            a, b = str(item[0]).strip(), str(item[1]).strip()
+            if a and b and a != b:
+                pairs.append((a, b))
+            continue
+        if isinstance(item, str):
+            split = _split_pair(item)
+            if split:
+                pairs.append(split)
+    return pairs
 
 
 # ═════════════════════════════════════════════════════════════════
