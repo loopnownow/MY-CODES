@@ -93,18 +93,14 @@ from modules.pipeline_core import (
     _apply_train_radscore,
     _external_val_mode,
     _maybe_td_rocs,
+    _merged_roc_models,
     _nri_slug,
     _overlay_unknown_keys,
-    _prefit_feature_vectors,
-    _resolve_external_specs,
-    _roc_model_name_is_score,
     _score_payload,
     _spec_to_prob,
     _subgroup_eval_mode,
     _subgroup_val_mode,
     _validation_radscore,
-    _vectors_for_roc_names,
-    build_models,
     empty_radiomics_result,
     group_label_map,
     nri_old_arms,
@@ -114,9 +110,12 @@ from modules.pipeline_core import (
 
 from modules.pipeline_phases import (
     PipelineContext,
+    phase_apply_radscore_all,
     phase_emit_results,
     phase_false_classification,
     phase_figure_panels,
+    phase_load_external,
+    phase_load_test,
     phase_summary,
 )
 
@@ -271,122 +270,14 @@ def run_pipeline(input_file: Optional[str] = None) -> None:
     apply_train_rad = partial(_apply_train_radscore, res_train=res_train)
 
     # 全队列 RadScore = train 公式应用（供 IDI / correlation / combined score）
-    rad_all_applied = _apply_train_radscore(data.all, res_train)
-    res_all["rad"] = rad_all_applied
-    if data.all.rad is not None and not data.all.rad.empty:
-        with run_status.guard("table2_all"):
-            rad_tr = res_train["rad"]
-            method = str(getattr(rad_tr, "method", "") or "lasso")
-            if list(getattr(rad_tr, "groups", None) or []):
-                res_all["rad"].table2 = radiomics.grouped_table2(
-                    rad_tr,
-                    data.all.rad.drop(columns=["Name"], errors="ignore"),
-                    data.all.label, group=data.all.group,
-                )
-                t2_all = res_all["rad"].table2
-                print(f"  All Table2 (rad, category): {0 if t2_all is None else len(t2_all)} rows")
-                keep = []
-            elif method == "logistic":
-                keep = list((getattr(rad_tr, "preprocess", None) or {}).get("keep_cols") or [])
-                pre = getattr(rad_tr, "preprocess", None)
-            else:
-                # LASSO: Table 2 on selected features (locked from train)
-                keep = list(rad_tr.features or [])
-                pre = None
-            if keep:
-                t2_all = radiomics.build_rad_table2(
-                    data.all.rad.drop(columns=["Name"], errors="ignore"),
-                    data.all.label, group=data.all.group,
-                    keep_cols=keep,
-                    preprocess=pre,
-                )
-                res_all["rad"].table2 = t2_all
-                tag = "LASSO-selected" if method != "logistic" else "pool"
-                print(f"  All Table2 (rad, {tag}): {0 if t2_all is None else len(t2_all)} rows")
-
-    # ── 内部 hold-out test（可能为空：当 EXTERNAL_TESTS 接管时）──
-    res_test = None
-    if data.test is not None and len(getattr(data.test, "label", [])) > 0:
-        print("\n" + "━" * 70)
-        print(f"LAYER: TEST (internal) — features locked to TRAIN  [{val_mode}]")
-        print("━" * 70)
-        rad_test_formula = _apply_train_radscore(data.test, res_train)
-        if radiomics.score_map(rad_test_formula):
-            nfeat = len(radiomics.selected_feature_names(rad_test_formula))
-            print(f"  Test RadScore from {nfeat} train features")
-        res_test = run_analysis(
-            data.test, "test",
-            rad_override=rad_test_formula,
-            fixed_clin_features=train_clin_feat,
-            skip_roc=True,
-        )
-        res_test["rad"] = rad_test_formula
-        if data.test is not None and data.test.rad is not None and not data.test.rad.empty:
-            with run_status.guard("table2_test"):
-                rad_tr = res_train["rad"]
-                method = str(getattr(rad_tr, "method", "") or "lasso")
-                if list(getattr(rad_tr, "groups", None) or []):
-                    t2_te = radiomics.grouped_table2(
-                        rad_tr,
-                        data.test.rad.drop(columns=["Name"], errors="ignore"),
-                        data.test.label, group=data.test.group,
-                    )
-                    rad_test_formula.table2 = t2_te
-                    res_test["rad"].table2 = t2_te
-                    print(f"  Test Table2 (rad, category): {0 if t2_te is None else len(t2_te)} rows")
-                    keep = []
-                elif method == "logistic":
-                    keep = list((getattr(rad_tr, "preprocess", None) or {}).get("keep_cols") or [])
-                    pre = getattr(rad_tr, "preprocess", None)
-                else:
-                    keep = list(rad_tr.features or [])
-                    pre = None
-                if keep:
-                    t2_te = radiomics.build_rad_table2(
-                        data.test.rad.drop(columns=["Name"], errors="ignore"),
-                        data.test.label, group=data.test.group,
-                        keep_cols=keep,
-                        preprocess=pre,
-                    )
-                    rad_test_formula.table2 = t2_te
-                    res_test["rad"].table2 = t2_te
-                    tag = "LASSO-selected" if method != "logistic" else "pool"
-                    print(f"  Test Table2 (rad, {tag}): {0 if t2_te is None else len(t2_te)} rows")
-    else:
-        print("\n  (no internal test split)")
-
-    # ── 外部验证层（只加载；评估走锁死主模型，同亚组）──
-    external_layers = []
-    input_file = input_file or cfg.INPUT
-    for spec in _resolve_external_specs(input_file):
-        name = str(spec.get("name", "ext"))
-        cs = spec.get("clin_sheet")
-        rs = spec.get("rad_sheet")
-        ext_file = spec.get("file") or input_file
-        if not cs or not rs:
-            run_status.warn(
-                "external_load",
-                f"EXTERNAL_TESTS[{name}] missing clin_sheet/rad_sheet",
-                critical=True,
-            )
-            continue
-        with run_status.guard("external_load"):
-            print(f"  load external [{name}]  file={ext_file}  clin={cs}  rad={rs}")
-            ext_layer = data_io.load_external_layer(
-                ext_file, clin_sheet=cs, rad_sheet=rs, name=name,
-                rad_id_col=str(spec.get("rad_id_col") or "").strip(),
-                block_sheets=(spec.get("sheets") or None),
-            )
-            external_layers.append({"name": name, "data": ext_layer})
-    external_results: list = []
     ctx = PipelineContext(
         input_file=input_file,
         data=data,
         res_all=res_all,
         res_train=res_train,
-        res_test=res_test,
-        external_layers=external_layers,
-        external_results=external_results,
+        res_test=None,
+        external_layers=[],
+        external_results=[],
         subgroup_results=subgroup_results,
         val_mode=val_mode,
         run_status=run_status,
@@ -394,39 +285,16 @@ def run_pipeline(input_file: Optional[str] = None) -> None:
         roc_clin_feats=roc_clin_feats,
     )
 
-    def _merged_roc_models(layer: data_io.DataLayer, radscore, p_clin=None, p_comb=None,
-                           rad_res=None):
-        """入选特征（线性拟合前）+ 可选分数曲线 + 可选 Clinical/Combined → 一张 ROC。
+    phase_apply_radscore_all(ctx)
 
-        ROC_PLOT_FEATURES（默认开）把入选的临床 / 组学特征各画一条；
-        ROC_PLOT_SCORE_CURVES（默认关）才画 Clinical / RadScore / 各块分数曲线。
-        """
-        if isinstance(radscore, dict):
-            ml = build_models(layer.clin, None, clin_features=roc_clin_feats)
-            for name, vec in radscore.items():
-                if vec is None:
-                    continue
-                ml[str(name)] = np.asarray(vec, dtype=float)
-        else:
-            ml = build_models(layer.clin, radscore, clin_features=roc_clin_feats)
-        if p_clin is not None:
-            ml["Clinical"] = np.asarray(p_clin, dtype=float)
-        if p_comb is not None:
-            ml["Combined"] = np.asarray(p_comb, dtype=float)
-        if rad_res is not None and bool(getattr(cfg, "ROC_PLOT_FEATURES", True)):
-            for name, vec in _prefit_feature_vectors(layer, rad_res).items():
-                ml.setdefault(name, vec)
-        for name, vec in _vectors_for_roc_names(
-            layer, getattr(cfg, "FORCE_CLIN_FOR_ROC", []) or [],
-        ).items():
-            ml.setdefault(name, vec)
-        if not bool(getattr(cfg, "ROC_PLOT_SCORE_CURVES", False)):
-            score_names = list(radscore) if isinstance(radscore, dict) else (
-                ["RadScore"] if radscore is not None else []
-            )
-            ml = {k: v for k, v in ml.items()
-                  if not _roc_model_name_is_score(str(k), score_names)}
-        return ml
+    # ── 内部 hold-out test（可能为空：当 EXTERNAL_TESTS 接管时）──
+    res_test = phase_load_test(ctx)
+
+    # ── 外部验证层（只加载；评估走锁死主模型，同亚组）──
+    external_layers = phase_load_external(ctx)
+    external_results: list = []
+
+    merged_roc = partial(_merged_roc_models, roc_clin_feats=roc_clin_feats)
 
     # ── false_classification：打印宽表 + 写本次结果夹（与 Results*.html 同目录）──
     phase_false_classification(ctx)
@@ -848,7 +716,7 @@ def run_pipeline(input_file: Optional[str] = None) -> None:
             return p_c, p_r, p_comb, rs
 
         # train：合并 ROC（入选特征 + 可选分数曲线 + Combined）/ 校准 / DCA
-        ml_tr = _merged_roc_models(
+        ml_tr = merged_roc(
             data.train, _score_payload(res_train["rad"]), p_clin=p_clin_tr, p_comb=p_comb_tr,
             rad_res=res_train["rad"],
         )
@@ -937,7 +805,7 @@ def run_pipeline(input_file: Optional[str] = None) -> None:
                 p_c, p_r, p_comb = _val_scores(layer, rad_layer)
                 rs = _score_payload(rad_layer)
             val_probs[ds_label] = (p_c, p_r, p_comb, layer)
-            ml = _merged_roc_models(layer, rs, p_clin=p_c, p_comb=p_comb, rad_res=rad_layer)
+            ml = merged_roc(layer, rs, p_clin=p_c, p_comb=p_comb, rad_res=rad_layer)
             if ml:
                 plot_roc(ml, layer.label, dataset_label=ds_label, val_mode=val_mode)
                 _maybe_td_rocs(ds_label, ml, layer)
@@ -973,7 +841,7 @@ def run_pipeline(input_file: Optional[str] = None) -> None:
                     res_test=res_test,
                     apply_radscore=apply_train_rad,
                     score_layer=_val_scores,
-                    merged_roc=_merged_roc_models,
+                    merged_roc=merged_roc,
                     add_dca=_add_reader_to_dca,
                     val_mode=_subgroup_val_mode(),
                     refit_layer=_refit_val_scores,
@@ -986,7 +854,7 @@ def run_pipeline(input_file: Optional[str] = None) -> None:
                     layers=external_layers,
                     apply_radscore=apply_train_rad,
                     score_layer=_val_scores,
-                    merged_roc=_merged_roc_models,
+                    merged_roc=merged_roc,
                     add_dca=_add_reader_to_dca,
                     val_mode=_external_val_mode(),
                     refit_layer=_refit_val_scores,
@@ -1177,7 +1045,7 @@ def run_pipeline(input_file: Optional[str] = None) -> None:
 
     else:
         # 无联合模型：入选特征 + 可选分数曲线
-        ml_tr = _merged_roc_models(data.train, _score_payload(res_train["rad"]),
+        ml_tr = merged_roc(data.train, _score_payload(res_train["rad"]),
                                    rad_res=res_train["rad"])
         if ml_tr:
             plot_roc(ml_tr, data.train.label, dataset_label="train", val_mode=val_mode)
@@ -1189,7 +1057,7 @@ def run_pipeline(input_file: Optional[str] = None) -> None:
             rs = _score_payload(rad_layer)
             if val_mode == "refit":
                 rs = _validation_radscore(layer, rad_layer, res_train)
-            ml_e = _merged_roc_models(layer, rs, rad_res=rad_layer)
+            ml_e = merged_roc(layer, rs, rad_res=rad_layer)
             if ml_e:
                 plot_roc(ml_e, layer.label, dataset_label=ds_label, val_mode=val_mode)
                 _maybe_td_rocs(ds_label, ml_e, layer)
@@ -1207,7 +1075,7 @@ def run_pipeline(input_file: Optional[str] = None) -> None:
                     res_test=res_test,
                     apply_radscore=apply_train_rad,
                     score_layer=_score_nc,
-                    merged_roc=_merged_roc_models,
+                    merged_roc=merged_roc,
                     add_dca=None,
                     val_mode=_subgroup_val_mode(),
                     refit_layer=_refit_nc,
@@ -1218,7 +1086,7 @@ def run_pipeline(input_file: Optional[str] = None) -> None:
                     layers=external_layers,
                     apply_radscore=apply_train_rad,
                     score_layer=_score_nc,
-                    merged_roc=_merged_roc_models,
+                    merged_roc=merged_roc,
                     add_dca=None,
                     val_mode=_external_val_mode(),
                     refit_layer=_refit_nc,

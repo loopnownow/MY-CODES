@@ -25,8 +25,11 @@ import numpy as np
 from modules import config as cfg
 from modules.pipeline_core import (
     RunStatus,
+    _apply_train_radscore,
+    _resolve_external_specs,
     _vectors_for_roc_names,
     group_label_map,
+    run_analysis,
 )
 from modules.stats import data_io
 from modules.stats import radiomics
@@ -225,3 +228,154 @@ def phase_emit_results(ctx: PipelineContext) -> None:
         assoc_info=assoc_info,
         agreement_info=agreement_info,
     )
+
+def phase_apply_radscore_all(ctx: PipelineContext) -> None:
+    """ALL 层用 TRAIN 公式打 RadScore，并出 table2_all。
+
+    输入: ctx.data / ctx.res_all / ctx.res_train / ctx.run_status
+    开关: 无（RAD 公式来自 train 结果）
+    落盘: run_analysis 内部负责
+    账本: guard "table2_all"
+    输出: 原地写 ctx.res_all["rad"]
+    """
+    data = ctx.data
+    res_all = ctx.res_all
+    res_train = ctx.res_train
+    run_status = ctx.run_status
+    rad_all_applied = _apply_train_radscore(data.all, res_train)
+    res_all["rad"] = rad_all_applied
+    if data.all.rad is not None and not data.all.rad.empty:
+        with run_status.guard("table2_all"):
+            rad_tr = res_train["rad"]
+            method = str(getattr(rad_tr, "method", "") or "lasso")
+            if list(getattr(rad_tr, "groups", None) or []):
+                res_all["rad"].table2 = radiomics.grouped_table2(
+                    rad_tr,
+                    data.all.rad.drop(columns=["Name"], errors="ignore"),
+                    data.all.label, group=data.all.group,
+                )
+                t2_all = res_all["rad"].table2
+                print(f"  All Table2 (rad, category): {0 if t2_all is None else len(t2_all)} rows")
+                keep = []
+            elif method == "logistic":
+                keep = list((getattr(rad_tr, "preprocess", None) or {}).get("keep_cols") or [])
+                pre = getattr(rad_tr, "preprocess", None)
+            else:
+                # LASSO: Table 2 on selected features (locked from train)
+                keep = list(rad_tr.features or [])
+                pre = None
+            if keep:
+                t2_all = radiomics.build_rad_table2(
+                    data.all.rad.drop(columns=["Name"], errors="ignore"),
+                    data.all.label, group=data.all.group,
+                    keep_cols=keep,
+                    preprocess=pre,
+                )
+                res_all["rad"].table2 = t2_all
+                tag = "LASSO-selected" if method != "logistic" else "pool"
+                print(f"  All Table2 (rad, {tag}): {0 if t2_all is None else len(t2_all)} rows")
+    ctx.res_all = res_all
+
+
+def phase_load_test(ctx: PipelineContext) -> Optional[dict]:
+    """内部 hold-out TEST 层装载与打分（可能为空：外验接管时）。
+
+    输入: ctx.data / ctx.res_train / ctx.train_clin_feat / ctx.val_mode / ctx.run_status
+    开关: 无
+    落盘: run_analysis 内部负责
+    账本: guard "table2_test"
+    输出: 返回 res_test 并写回 ctx.res_test
+    """
+    data = ctx.data
+    res_train = ctx.res_train
+    train_clin_feat = ctx.train_clin_feat
+    val_mode = ctx.val_mode
+    run_status = ctx.run_status
+    res_test = None
+    if data.test is not None and len(getattr(data.test, "label", [])) > 0:
+        print("\n" + "━" * 70)
+        print(f"LAYER: TEST (internal) — features locked to TRAIN  [{val_mode}]")
+        print("━" * 70)
+        rad_test_formula = _apply_train_radscore(data.test, res_train)
+        if radiomics.score_map(rad_test_formula):
+            nfeat = len(radiomics.selected_feature_names(rad_test_formula))
+            print(f"  Test RadScore from {nfeat} train features")
+        res_test = run_analysis(
+            data.test, "test",
+            rad_override=rad_test_formula,
+            fixed_clin_features=train_clin_feat,
+            skip_roc=True,
+        )
+        res_test["rad"] = rad_test_formula
+        if data.test is not None and data.test.rad is not None and not data.test.rad.empty:
+            with run_status.guard("table2_test"):
+                rad_tr = res_train["rad"]
+                method = str(getattr(rad_tr, "method", "") or "lasso")
+                if list(getattr(rad_tr, "groups", None) or []):
+                    t2_te = radiomics.grouped_table2(
+                        rad_tr,
+                        data.test.rad.drop(columns=["Name"], errors="ignore"),
+                        data.test.label, group=data.test.group,
+                    )
+                    rad_test_formula.table2 = t2_te
+                    res_test["rad"].table2 = t2_te
+                    print(f"  Test Table2 (rad, category): {0 if t2_te is None else len(t2_te)} rows")
+                    keep = []
+                elif method == "logistic":
+                    keep = list((getattr(rad_tr, "preprocess", None) or {}).get("keep_cols") or [])
+                    pre = getattr(rad_tr, "preprocess", None)
+                else:
+                    keep = list(rad_tr.features or [])
+                    pre = None
+                if keep:
+                    t2_te = radiomics.build_rad_table2(
+                        data.test.rad.drop(columns=["Name"], errors="ignore"),
+                        data.test.label, group=data.test.group,
+                        keep_cols=keep,
+                        preprocess=pre,
+                    )
+                    rad_test_formula.table2 = t2_te
+                    res_test["rad"].table2 = t2_te
+                    tag = "LASSO-selected" if method != "logistic" else "pool"
+                    print(f"  Test Table2 (rad, {tag}): {0 if t2_te is None else len(t2_te)} rows")
+    else:
+        print("\n  (no internal test split)")
+    ctx.res_test = res_test
+    return res_test
+
+
+def phase_load_external(ctx: PipelineContext) -> list:
+    """EXTERNAL 层装载（可有多份）。
+
+    输入: ctx.input_file / ctx.run_status
+    开关: cfg.EXTERNAL_TESTS 等（经 _resolve_external_specs）
+    落盘: 无
+    账本: guard "external_load"
+    输出: 返回 external_layers 并写回 ctx.external_layers
+    """
+    input_file = ctx.input_file
+    run_status = ctx.run_status
+    external_layers = []
+    input_file = input_file or cfg.INPUT
+    for spec in _resolve_external_specs(input_file):
+        name = str(spec.get("name", "ext"))
+        cs = spec.get("clin_sheet")
+        rs = spec.get("rad_sheet")
+        ext_file = spec.get("file") or input_file
+        if not cs or not rs:
+            run_status.warn(
+                "external_load",
+                f"EXTERNAL_TESTS[{name}] missing clin_sheet/rad_sheet",
+                critical=True,
+            )
+            continue
+        with run_status.guard("external_load"):
+            print(f"  load external [{name}]  file={ext_file}  clin={cs}  rad={rs}")
+            ext_layer = data_io.load_external_layer(
+                ext_file, clin_sheet=cs, rad_sheet=rs, name=name,
+                rad_id_col=str(spec.get("rad_id_col") or "").strip(),
+                block_sheets=(spec.get("sheets") or None),
+            )
+            external_layers.append({"name": name, "data": ext_layer})
+    ctx.external_layers = external_layers
+    return external_layers
