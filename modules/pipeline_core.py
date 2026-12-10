@@ -8,6 +8,8 @@
   ``_vectors_for_roc_names`` / ``_prefit_feature_vectors`` / ``_roc_model_name_is_score`` /
   ``build_models`` / ``empty_radiomics_result``。
 - 分析入口：``run_analysis``（ALL / TRAIN / TEST / EXTERNAL 共用）。
+- RadScore 应用：``_score_payload`` / ``_apply_train_radscore`` / ``_validation_radscore``
+  （``res_train`` 显式传参，不靠闭包捕获）。
 - 时间依赖 ROC：``_maybe_td_rocs`` / ``_maybe_ipcw_roc`` / ``_maybe_landmark_roc``
   （绘图函数在函数体内 import，便于测试 monkeypatch）。
 - NRI 规格解析：``_nri_spec_items`` / ``_nri_slug`` / ``_is_nri_reader_name`` /
@@ -37,7 +39,7 @@ from modules.stats import data_io
 from modules.stats import radiomics
 from modules.stats import selectors
 from modules.stats.curves_roc import plot_roc
-from modules.stats.val_mode import resolve_val_mode
+from modules.stats.val_mode import refit_radscore_ols, resolve_val_mode
 
 
 def _token(s: str) -> str:
@@ -491,6 +493,76 @@ def _maybe_landmark_roc(dataset_label: str, model_list, layer) -> None:
         return
     from modules.stats.curves_roc import plot_landmark_roc
     plot_landmark_roc(model_list, landmarks, dataset_label=dataset_label)
+
+
+# ═════════════════════════════════════════════════════════════════
+# RadScore 应用：训练公式 / 验证层重拟合（原 run_pipeline 内闭包，20261210e 提出）
+# res_train 显式传参；不再依赖闭包捕获，调用方各自持有一份。
+# ═════════════════════════════════════════════════════════════════
+def _score_payload(rad_res):
+    """ROC / 列线图：只有一份 RadScore 时仍传数组；分类后传 {分数名: 数组}。"""
+    smap = radiomics.score_map(rad_res) if rad_res is not None else {}
+    if not smap:
+        return None
+    grouped = bool(list(getattr(rad_res, "groups", None) or []))
+    if not grouped and set(smap) == {"RadScore"}:
+        return smap["RadScore"]
+    return smap
+
+
+def _apply_train_radscore(
+    layer: data_io.DataLayer, res_train,
+) -> radiomics.RadiomicsResult:
+    """用 TRAIN 公式在验证层 / 全队列计算 RadScore（不重新筛选）。"""
+    rad = res_train["rad"]
+    if list(getattr(rad, "groups", None) or []):
+        return radiomics.apply_locked_result(rad, layer.rad)
+    if len(rad.features) == 0 or rad.betas is None or rad.intercept is None:
+        return empty_radiomics_result()
+    rs = radiomics.apply_locked_radscore(rad, layer.rad)
+    return radiomics.RadiomicsResult(
+        features=list(rad.features), coefs=rad.coefs, radscore=rs,
+        intercept=rad.intercept, betas=rad.betas, ols=None,
+        lambda_used=rad.lambda_used, formula_df=rad.formula_df,
+        formula_text=rad.formula_text,
+        method=str(getattr(rad, "method", "") or "lasso"),
+        preprocess=getattr(rad, "preprocess", None),
+        score_name=getattr(rad, "score_name", None),
+        score_fit=str(getattr(rad, "score_fit", "logit") or "logit"),
+    )
+
+
+def _validation_radscore(layer: data_io.DataLayer, applied, res_train):
+    """重新拟合：LASSO 重估原始尺度 OLS；Logistic 锁定特征和训练集标准化，只重估系数。"""
+    rad = res_train["rad"]
+    if list(getattr(rad, "groups", None) or []):
+        refit = radiomics.refit_locked_result(rad, layer.rad, layer.label)
+        return radiomics.score_map(refit) or None
+    rs = None if applied is None else applied.radscore
+    feats = list(rad.features or [])
+    if not feats:
+        return rs
+    if str(getattr(rad, "method", "") or "") == "logistic":
+        if str(getattr(rad, "score_fit", "logit") or "logit") == "ols":
+            rs_new = refit_radscore_ols(layer.rad, layer.label, feats)
+            if rs_new is None:
+                print("  ⚠ RadScore OLS refit failed — keep train formula")
+                return rs
+            print(f"  Refit RadScore OLS ({len(feats)} locked features, raw scale)")
+            return rs_new
+        rs_new = radiomics.refit_radscore_logistic(rad, layer.rad, layer.label)
+        if rs_new is None:
+            print("  ⚠ RadScore logistic refit failed — keep train formula")
+            return rs
+        print(f"  Refit RadScore logistic ({len(feats)} locked features, train scaling)")
+        return rs_new
+    rs_new = refit_radscore_ols(layer.rad, layer.label, feats)
+    if rs_new is None:
+        print("  ⚠ RadScore refit failed — keep train formula")
+        return rs
+    print(f"  Refit RadScore OLS ({len(feats)} locked features)")
+    return rs_new
+
 
 # ═════════════════════════════════════════════════════════════════
 # 配置解析：外验规格 / 亚组与外验切点
