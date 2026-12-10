@@ -22,7 +22,9 @@ jobs:
       - name: install
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e ".[test]"
+          # scikit-learn 1.8 removed the LogisticRegression `penalty` keyword;
+          # the lab pins 1.7.2 (constraints-lab.txt), so keep CI on that line.
+          python -m pip install "scikit-learn<1.8" -e ".[test]"
       - name: lint
         run: python -m ruff check .
       # CODE-MANIFEST.tsv is generated, so a stale copy is silent unless it is
