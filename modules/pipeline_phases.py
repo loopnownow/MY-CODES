@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
 import numpy as np
+import pandas as pd
 
 from modules import config as cfg
 from modules.pipeline_core import (
@@ -37,6 +38,18 @@ from modules.stats.false_class import (
     compute_false_class,
     print_false_classification,
     save_false_classification_xlsx,
+)
+from modules.stats.correlation import (
+    check_correlation,
+    clear_selected_heatmap,
+    expand_corr_predictors,
+    expand_heatmap_columns,
+    group_row_mask,
+    heatmap_wanted,
+    run_correlation,
+    select_heatmap_frames,
+    take_group_rows,
+    take_group_values,
 )
 from modules.stats.report import generate_results_html
 from modules.stats.val_mode import val_mode_label
@@ -66,6 +79,7 @@ class PipelineContext:
     corr_egfr_df: Any = None
     corr_group_df: Any = None
     advanced_info: Optional[Dict[str, Any]] = None
+    radscore_all: Any = None
     agreement_info: Any = None
     assoc_info: Any = None
 
@@ -379,3 +393,165 @@ def phase_load_external(ctx: PipelineContext) -> list:
             external_layers.append({"name": name, "data": ext_layer})
     ctx.external_layers = external_layers
     return external_layers
+
+def phase_correlation(ctx: PipelineContext) -> Any:
+    """COMBINED CORRELATION：热图 + corr predictors/refs 表。
+
+    输入: ctx.data / ctx.res_all / ctx.res_train / ctx.train_clin_feat / ctx.combined_info
+    开关: cfg.DO_CORR / DO_HEATMAP / CORR_GROUP / HEATMAP_COLS / CORR_PREDICTORS / CORR_REFS
+    落盘: run_correlation 等内部负责
+    账本: 无
+    输出: 返回 radscore_all；写回 ctx.radscore_all 与 ctx.corr_* 三件
+    """
+    data = ctx.data
+    res_all = ctx.res_all
+    res_train = ctx.res_train
+    train_clin_feat = ctx.train_clin_feat
+    combined_info = ctx.combined_info
+    print("\n" + "━" * 70)
+    print("LAYER: COMBINED CORRELATION")
+    print("━" * 70)
+
+    do_corr = bool(getattr(cfg, "DO_CORR", True))
+    do_heatmap = bool(getattr(cfg, "DO_HEATMAP", True))
+    if not do_corr:
+        print("  DO_CORR=False — skip correlation tables.")
+    corr_group = str(getattr(cfg, "CORR_GROUP", "") or "").strip()
+    corr_mask = None
+    try:
+        corr_mask = group_row_mask(data.all.group, corr_group, len(data.all.clin))
+    except ValueError as exc:
+        print(f"  ⚠ {exc} — 相关分析改用全部样本")
+        corr_group = ""
+        corr_mask = None
+    if corr_group and corr_mask is not None:
+        print(f"  Corr group: {corr_group} (N={int(corr_mask.sum())})")
+    else:
+        print("  Corr group: 全部")
+    clin_hm = take_group_rows(data.all.clin, corr_mask)
+    rad_hm = take_group_rows(data.all.rad, corr_mask)
+    label_hm = data.all.label if corr_mask is None else np.asarray(data.all.label)[corr_mask]
+
+    # Score extras (RadScore / Clinical / Combined) shared by heatmap + corr tables.
+    score_names = list(radiomics.score_map(res_train["rad"]))
+    rad_selected_names = radiomics.selected_feature_names(res_train["rad"])
+    extra_pred = {}
+    for _sname, _svec in radiomics.score_map(res_all["rad"]).items():
+        got = take_group_values(_svec, corr_mask)
+        if corr_mask is not None and got is None:
+            print(f"  ⚠ {_sname} 行数与组别筛选不一致，相关表未按组别截断这一列")
+            got = _svec
+        if got is not None:
+            extra_pred[str(_sname)] = got
+    radscore_all = extra_pred.get("RadScore")
+    if combined_info is not None:
+        if combined_info.get("clin_score_all") is not None:
+            clin_score = take_group_values(combined_info["clin_score_all"], corr_mask)
+            if clin_score is None and corr_mask is not None:
+                print("  ⚠ Clinical 分数行数与组别筛选不一致，相关表未按组别截断这一列")
+                clin_score = combined_info["clin_score_all"]
+            extra_pred["Clinical"] = clin_score
+        if combined_info.get("comb_score_all") is not None:
+            comb_score = take_group_values(combined_info["comb_score_all"], corr_mask)
+            if comb_score is None and corr_mask is not None:
+                print("  ⚠ Combined 分数行数与组别筛选不一致，相关表未按组别截断这一列")
+                comb_score = combined_info["comb_score_all"]
+            extra_pred["Combined"] = comb_score
+
+    # Inject score columns into heatmap clinical frame so HEATMAP_COLS tokens resolve.
+    if extra_pred and clin_hm is not None:
+        clin_hm = clin_hm.copy()
+        n_hm = len(clin_hm)
+        for _ek, _ev in extra_pred.items():
+            if _ev is None:
+                continue
+            _arr = np.asarray(_ev)
+            if len(_arr) == n_hm:
+                clin_hm[_ek] = _arr
+
+    # 热图只读 HEATMAP_COLS。Clinical / RadScore = 评分 + 入选成分。空名单不画。
+    drew_heatmap = False
+    if do_heatmap:
+        heatmap_raw = heatmap_wanted(getattr(cfg, "HEATMAP_COLS", None))
+        clin_have = set() if clin_hm is None else set(clin_hm.columns)
+        rad_have = set() if rad_hm is None else set(rad_hm.columns)
+        clin_screened = [c for c in train_clin_feat if c in clin_have]
+        rad_screened = [c for c in rad_selected_names if c in rad_have]
+        heatmap_names, heatmap_empty = expand_heatmap_columns(
+            heatmap_raw, clin_screened, rad_screened, score_names=score_names,
+            keep_score=False,
+        )
+        for name in heatmap_empty:
+            print(f"  ⚠ HEATMAP_COLS {name!r} 没有筛选后的列，已跳过")
+        if not heatmap_names:
+            if heatmap_raw:
+                print("  HEATMAP_COLS 展开后没有可画的列 — skip heatmap.")
+            else:
+                print("  HEATMAP_COLS 为空 — skip heatmap.")
+        else:
+            rad_sel, clin_sel, heatmap_missing = select_heatmap_frames(
+                heatmap_names, clin_hm, rad_hm, label_hm,
+            )
+            for name in heatmap_missing:
+                print(f"  ⚠ HEATMAP_COLS {name!r} 不在临床列或组学列里，已跳过")
+            print(
+                "  Heatmap columns: "
+                f"clin={list(clin_sel.columns)} rad={list(rad_sel.columns)}"
+            )
+            if clin_sel.shape[1] + rad_sel.shape[1] == 0:
+                print("  Heatmap has no columns — skip.")
+            else:
+                run_correlation(rad_df=rad_sel, clin_df=clin_sel, dataset_label="selected")
+                drew_heatmap = True
+    else:
+        print("  DO_HEATMAP=False — skip heatmap.")
+    if not drew_heatmap:
+        clear_selected_heatmap()
+
+    # 相关表：CORR_REFS × CORR_PREDICTORS（只出表，不出图）。空名单 = 不出参考表。
+    corr_predictors = list(getattr(cfg, "CORR_PREDICTORS",
+                                    ["RadScore", "Clinical", "Combined"]))
+    corr_predictors = expand_corr_predictors(
+        corr_predictors,
+        rad_selected=rad_selected_names,
+        clin_selected=list(train_clin_feat or []),
+        score_names=score_names,
+    )
+    corr_refs = [str(x).strip() for x in (getattr(cfg, "CORR_REFS", None) or []) if str(x).strip()]
+    corr_refs = expand_corr_predictors(
+        corr_refs,
+        rad_selected=rad_selected_names,
+        clin_selected=list(train_clin_feat or []),
+        score_names=score_names,
+    )
+    if not do_corr:
+        corr_refs = []
+
+    print(f"  Corr predictors: {corr_predictors}")
+    if not corr_refs:
+        print("  Corr refs: （空）— skip Correlation with reference variables")
+    else:
+        print(f"  Corr refs (tables only): {corr_refs}")
+    corr_ref_tables: dict[str, pd.DataFrame] = {}
+    from dataclasses import replace
+    corr_layer = data.all if corr_mask is None else replace(
+        data.all,
+        clin=clin_hm,
+        rad=rad_hm if rad_hm is not None else data.all.rad,
+        label=label_hm,
+    )
+    for ref in corr_refs:
+        # 列名对齐只在 check_correlation。这里不再单独把 Age 改成 Age/age。
+        corr_ref_tables[ref] = check_correlation(
+            corr_layer, radscore=radscore_all, ref_col=ref,
+            targets=corr_predictors, extra_predictors=extra_pred, seed=cfg.SEED,
+        )
+    # One-version deprecated aliases (positional: first / second table).
+    _corr_values = list(corr_ref_tables.values())
+    corr_egfr_df = _corr_values[0] if _corr_values else None
+    corr_group_df = _corr_values[1] if len(_corr_values) > 1 else None
+    ctx.corr_ref_tables = corr_ref_tables
+    ctx.corr_egfr_df = corr_egfr_df
+    ctx.corr_group_df = corr_group_df
+    ctx.radscore_all = radscore_all
+    return radscore_all
