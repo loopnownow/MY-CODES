@@ -27,6 +27,8 @@ import statsmodels.api as sm
 from modules import config as cfg
 from modules.pipeline_core import (
     RunStatus,
+    _maybe_td_rocs,
+    _parse_pairwise,
     _apply_train_radscore,
     _resolve_external_specs,
     _vectors_for_roc_names,
@@ -41,6 +43,9 @@ from modules.stats.false_class import (
     save_false_classification_xlsx,
 )
 from modules.stats import advanced as advanced_stats
+from modules.stats.curves_calibration import plot_calibration
+from modules.stats.curves_dca import plot_dca
+from modules.stats.curves_roc import plot_roc
 from modules.stats.curves_survival import plot_survival_bundle
 from modules.stats.correlation import (
     check_correlation,
@@ -918,3 +923,285 @@ def phase_assoc(ctx: PipelineContext) -> Any:
         run_status.warn("assoc", e)
     ctx.assoc_info = assoc_info
     return assoc_info
+
+def _wanted_subgroup_levels(series: pd.Series) -> list[str]:
+    skip = {"", "nan", "none", "nat", "<na>"}
+    present: list[str] = []
+    seen: set[str] = set()
+    for x in series.astype(str):
+        s = str(x).strip()
+        if not s or s.lower() in skip or s in seen:
+            continue
+        seen.add(s)
+        present.append(s)
+    keep = [str(x).strip() for x in (getattr(cfg, "GROUP_KEEP", None) or []) if str(x).strip()]
+    if keep:
+        return [k for k in keep if k in seen]
+    pairs = _parse_pairwise(getattr(cfg, "PAIRWISE_GROUPS", None))
+    if pairs:
+        out: list[str] = []
+        for a, b in pairs:
+            if a in seen and a not in out:
+                out.append(a)
+            if b in seen and b not in out:
+                out.append(b)
+        return out
+    return present
+
+
+def _run_subgroup_eval(
+    *,
+    data,
+    res_test,
+    apply_radscore,
+    score_layer,
+    merged_roc,
+    add_dca=None,
+    val_mode: str = "apply_formula",
+    refit_layer=None,
+) -> list:
+    """用锁死的主模型（列线图 / RadScore / Clinical）评估各亚组。"""
+    from modules.config.outcome import level_display_name, safe_dir_token
+    from modules.stats.curves_roc import ROC_METRICS
+
+    sg = getattr(data.all, "subgroup", None)
+    if sg is None or len(sg) == 0:
+        return []
+    levels = _wanted_subgroup_levels(sg)
+    if not levels:
+        print("  ⚠ 亚组列无可用水平 — skip subgroup eval")
+        return []
+    col = str(getattr(cfg, "SUBGROUP_COL", "") or "").strip()
+    print("\n" + "━" * 70)
+    print(f"LAYER: SUBGROUP EVAL — locked nomogram on {col!r}  [{val_mode}]")
+    print("━" * 70)
+    out: list = []
+    jobs: list = []
+    if getattr(data, "train", None) is not None and len(getattr(data.train, "label", [])) > 0:
+        jobs.append(("train", data.train))
+    if res_test is not None and data.test is not None and len(getattr(data.test, "label", [])) > 0:
+        jobs.append(("test", data.test))
+    if not jobs:
+        print("  ⚠ 亚组无 train/test 层 — skip subgroup eval")
+        return []
+    for level in levels:
+        disp = level_display_name(level)
+        token = safe_dir_token(disp or level)
+        row: dict = {
+            "level": level, "display": disp or level, "token": token,
+            "col": col, "val_mode": val_mode, "splits": {},
+        }
+        for split, layer in jobs:
+            series = getattr(layer, "subgroup", None)
+            if series is None or len(series) != len(layer.label):
+                print(f"  ⚠ {level} [{split}]: no subgroup labels — skip")
+                continue
+            mask = series.astype(str).str.strip() == str(level)
+            n = int(mask.sum())
+            y = np.asarray(layer.label)[mask.to_numpy()]
+            n1 = int((y == 1).sum()) if n else 0
+            n0 = int((y == 0).sum()) if n else 0
+            rec = {"n": n, "n1": n1, "n0": n0, "auc": None, "panel": None}
+            if n < 10 or n1 < 3 or n0 < 3:
+                print(f"  {disp} [{split}]: n={n} (y1={n1}, y0={n0}) — too small, skip")
+                row["splits"][split] = rec
+                continue
+            sub = data_io.slice_layer(layer, mask.to_numpy())
+            rad_sub = apply_radscore(sub)
+            rs = None if rad_sub is None else rad_sub.radscore
+            if rad_sub is not None and list(getattr(rad_sub, "groups", None) or []):
+                rs = radiomics.score_map(rad_sub) or None
+            if val_mode == "refit" and refit_layer is not None:
+                p_c, p_r, p_comb, rs = refit_layer(sub, rad_sub)
+            else:
+                p_c, p_r, p_comb = score_layer(sub, rad_sub)
+            ds = f"sg_{token}_{split}"
+            ml = merged_roc(sub, rs, p_clin=p_c, p_comb=p_comb, rad_res=rad_sub)
+            if ml:
+                plot_roc(ml, sub.label, dataset_label=ds, val_mode=val_mode)
+                mdf = ROC_METRICS.get(f"roc_{ds}")
+                if mdf is not None and len(mdf):
+                    hit = mdf[mdf["Model"].astype(str).str.lower().eq("combined")]
+                    if hit.empty:
+                        hit = mdf
+                    rec["auc"] = float(hit.iloc[0]["AUC"]) if len(hit) else None
+                    rec["metrics"] = mdf
+                rec["panel"] = f"roc_{ds}.png"
+            if add_dca is not None:
+                ml_dca = {}
+                if p_c is not None:
+                    ml_dca["Clinical"] = p_c
+                pmap = getattr(rad_sub, "score_probs", None) or {}
+                if pmap:
+                    ml_dca.update(pmap)
+                elif p_r is not None:
+                    ml_dca["RadScore"] = p_r
+                if p_comb is not None:
+                    ml_dca["Combined"] = p_comb
+                ml_dca = add_dca(ml_dca, sub.clin)
+                if getattr(cfg, "DO_CALIBRATION", False) and p_comb is not None:
+                    plot_calibration(
+                        p_comb, sub.label,
+                        model_name="Combined", dataset_label=ds,
+                        recalibrate=(val_mode == "apply_formula"),
+                    )
+                    rec["cal"] = f"calibration_{ds}.png"
+                if getattr(cfg, "DO_DCA", False) and ml_dca:
+                    ok = np.ones(len(sub.label), dtype=bool)
+                    for v in ml_dca.values():
+                        ok &= np.isfinite(np.asarray(v, dtype=float))
+                    if ok.sum() >= 10:
+                        plot_dca(
+                            {k: np.asarray(v)[ok] for k, v in ml_dca.items()},
+                            sub.label[ok], dataset_label=ds,
+                        )
+                        rec["dca"] = f"dca_{ds}.png"
+            if rec.get("auc") is not None:
+                print(f"  {disp} [{split}]: n={n} (y1={n1})  AUC={rec['auc']:.3f}")
+            else:
+                print(f"  {disp} [{split}]: n={n} (y1={n1})")
+            row["splits"][split] = rec
+        row["panels"] = {
+            "roc": f"panel_roc_sg_{token}.png",
+            "cal": f"panel_cal_sg_{token}.png",
+            "dca": f"panel_dca_sg_{token}.png",
+        }
+        out.append(row)
+    try:
+        from modules.stats.figure_panels import stitch_subgroup_train_test
+        stitch_subgroup_train_test(cfg.OUT_DIR)
+    except Exception as e:
+        print(f"  ⚠ subgroup train|test panels failed: {e}")
+    return out
+
+
+def _run_external_eval(
+    *,
+    layers: list,
+    apply_radscore,
+    score_layer,
+    merged_roc,
+    add_dca=None,
+    val_mode: str = "apply_formula",
+    refit_layer=None,
+) -> list:
+    """主模型锁死后评估外验整队列（不重筛、不按亚组再拆）。多条横拼，一条不拼。"""
+    from modules.config.outcome import safe_dir_token
+    from modules.stats.curves_roc import ROC_METRICS
+
+    if not layers:
+        return []
+    print("\n" + "━" * 70)
+    print(f"LAYER: EXTERNAL EVAL — locked nomogram  [{val_mode}]  n={len(layers)}")
+    print("━" * 70)
+    out: list = []
+    tokens: list[str] = []
+    used_tok: set[str] = set()
+    for spec in layers:
+        name = str(spec.get("name") or "ext")
+        layer = spec.get("data")
+        token = safe_dir_token(name) or "ext"
+        base = token
+        n = 2
+        while token in used_tok:
+            token = f"{base}{n}"
+            n += 1
+        used_tok.add(token)
+        tokens.append(token)
+        row: dict = {
+            "level": name, "display": name, "token": token,
+            "col": "external", "val_mode": val_mode, "splits": {},
+        }
+        rec = {"n": 0, "n1": 0, "n0": 0, "auc": None, "panel": None}
+        if layer is None or len(getattr(layer, "label", [])) == 0:
+            print(f"  ⚠ {name}: empty — skip")
+            row["splits"]["ext"] = rec
+            out.append(row)
+            continue
+        y = np.asarray(layer.label)
+        n = int(len(y))
+        n1 = int((y == 1).sum())
+        n0 = int((y == 0).sum())
+        rec.update({"n": n, "n1": n1, "n0": n0})
+        if cfg.ipcw_roc_on() and not getattr(layer, "ipcw", None):
+            rec["ipcw_note"] = (
+                "Time-dependent ROC (IPCW) was not run on this external set: "
+                "the sheet has no ipcw_time or ipcw_status."
+            )
+        if n < 10 or n1 < 3 or n0 < 3:
+            rec["skip_reason"] = (
+                f"too small for ROC/DCA (n={n}, events={n1}, non-events={n0}; "
+                "need n≥10 and both classes ≥3)"
+            )
+            print(f"  {name}: n={n} (y1={n1}, y0={n0}) — too small, skip")
+            row["splits"]["ext"] = rec
+            out.append(row)
+            continue
+        rad_sub = apply_radscore(layer)
+        rs = None if rad_sub is None else rad_sub.radscore
+        if rad_sub is not None and list(getattr(rad_sub, "groups", None) or []):
+            rs = radiomics.score_map(rad_sub) or None
+        if val_mode == "refit" and refit_layer is not None:
+            p_c, p_r, p_comb, rs = refit_layer(layer, rad_sub)
+        else:
+            p_c, p_r, p_comb = score_layer(layer, rad_sub)
+        ds = f"ext_{token}"
+        ml = merged_roc(layer, rs, p_clin=p_c, p_comb=p_comb, rad_res=rad_sub)
+        if ml:
+            plot_roc(ml, layer.label, dataset_label=ds, val_mode=val_mode)
+            _maybe_td_rocs(ds, ml, layer, ipcw_required=False)
+            mdf = ROC_METRICS.get(f"roc_{ds}")
+            if mdf is not None and len(mdf):
+                hit = mdf[mdf["Model"].astype(str).str.lower().eq("combined")]
+                if hit.empty:
+                    hit = mdf
+                rec["auc"] = float(hit.iloc[0]["AUC"]) if len(hit) else None
+                rec["metrics"] = mdf
+            rec["panel"] = f"roc_{ds}.png"
+        if add_dca is not None:
+            ml_dca = {}
+            if p_c is not None:
+                ml_dca["Clinical"] = p_c
+            pmap = getattr(rad_sub, "score_probs", None) or {}
+            if pmap:
+                ml_dca.update(pmap)
+            elif p_r is not None:
+                ml_dca["RadScore"] = p_r
+            if p_comb is not None:
+                ml_dca["Combined"] = p_comb
+            ml_dca = add_dca(ml_dca, layer.clin)
+            if getattr(cfg, "DO_CALIBRATION", False) and p_comb is not None:
+                plot_calibration(
+                    p_comb, layer.label,
+                    model_name="Combined", dataset_label=ds,
+                    recalibrate=(val_mode == "apply_formula"),
+                )
+                rec["cal"] = f"calibration_{ds}.png"
+            if getattr(cfg, "DO_DCA", False) and ml_dca:
+                ok = np.ones(len(layer.label), dtype=bool)
+                for v in ml_dca.values():
+                    ok &= np.isfinite(np.asarray(v, dtype=float))
+                if ok.sum() >= 10:
+                    plot_dca(
+                        {k: np.asarray(v)[ok] for k, v in ml_dca.items()},
+                        layer.label[ok], dataset_label=ds,
+                    )
+                    rec["dca"] = f"dca_{ds}.png"
+        if rec.get("auc") is not None:
+            print(f"  {name}: n={n} (y1={n1})  AUC={rec['auc']:.3f}")
+        else:
+            print(f"  {name}: n={n} (y1={n1})")
+        row["splits"]["ext"] = rec
+        row["panels"] = {
+            "roc": "panel_roc_ext.png" if len(layers) >= 2 else rec.get("panel"),
+            "cal": "panel_cal_ext.png" if len(layers) >= 2 else rec.get("cal"),
+            "dca": "panel_dca_ext.png" if len(layers) >= 2 else rec.get("dca"),
+        }
+        out.append(row)
+    if len(tokens) >= 2:
+        try:
+            from modules.stats.figure_panels import stitch_external_panels
+            stitch_external_panels(cfg.OUT_DIR, tokens)
+        except Exception as e:
+            print(f"  ⚠ external panels failed: {e}")
+    return out

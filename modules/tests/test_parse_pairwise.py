@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pytest
 
-from modules.pipeline import _parse_pairwise, _split_pair
+from modules.pipeline_core import _parse_pairwise, _split_pair
 
 
 @pytest.mark.parametrize(
