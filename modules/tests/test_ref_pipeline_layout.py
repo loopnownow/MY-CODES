@@ -104,7 +104,10 @@ def test_false_classification_path_joins_project_dir_with_results_folder(tmp_pat
 
 def test_pipeline_writes_false_classification_through_the_shared_helper():
     """The pipeline must not hard-code its own false-classification path."""
-    text = (MODULES / "pipeline.py").read_text(encoding="utf-8")
+    text = "\n".join(
+        (MODULES / name).read_text(encoding="utf-8")
+        for name in ("pipeline.py", "pipeline_phases.py")
+    )
     assert "data_io.false_classification_xlsx_path()" in text
     assert not re.search(
         r"os\.path\.join\(\s*out\s*,\s*[\"']false_classification\.xlsx", text,
