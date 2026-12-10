@@ -2,6 +2,14 @@
 
 归属 ``_GitHub/MY-CODES/model-validation``（统计/验证 CLI，非 tidy 清洗主链）。
 路径与开关置顶软编码。
+
+运行（两处会静默走错的地方）：
+    CLEAN_DATA_ROOT=<...>\\MY-CODES\\tools\\clean-data   # tidy_paths 在这个仓，不在默认技能路径
+    RAD_PROJECT=<工程根>  PROJECT_ROOT=<工程根>          # RAD_PROJECT 必须启动前设好：
+                                                         # tidy_paths 先 import modules，晚设会读成默认配置
+    python -B model-validation\\compare_val_modes.py     # 落 <工程>\\Group\\val_mode_compare\\{xlsx,html}
+
+工程需自带 ref\\settings.ini 与 INPUT 指向的 xlsx；脚本只读数据，只写 val_mode_compare 两个产物。
 """
 from __future__ import annotations
 

@@ -2242,6 +2242,17 @@ def phase_combined_models(ctx: PipelineContext, merged_roc, apply_train_rad) -> 
 
     覆盖：入选特征、comb_specs、nomogram、训练概率、train ROC/DCA/Calibration、
     test/subgroup/external 验证循环、NRI/IDI、combined_info 组装与全队列分数。
+
+    编排（正序；无联合模型时走最后一步兜底）：
+      _combined_features    入选特征 / comb_specs / p_comb_map
+      _combined_nomogram    列线图（分数或拟合前入选特征，按 NOMOGRAM_SOURCE）
+      _combined_train_probs 临床 OLS 与 train 的 Clinical/RadScore/Combined 概率
+      _combined_train_eval  train 合并 ROC / 校准 / DCA（含 Reader 对照）
+      _combined_validate    内部 test 循环 + 亚组 / 外验（锁死主模型）
+      _combined_nri         NRI/IDI 各臂 + combined_info 组装
+      _combined_all_scores  全队列 Clinical/Combined 分数（correlation 用）
+      _combined_fallback    无联合模型回退（do_nomo=False 且无 RadScore 且无临床入选）
+
     11 个闭包已提到模块级（首参 ``cc`` 为 CombinedCtx）；本函数只做编排与状态写入。
 
     输入: ctx.data / ctx.res_all / ctx.res_train / ctx.res_test / ctx.external_layers /

@@ -14,9 +14,12 @@ from modules.pipeline_core import RunStatus
 
 @pytest.fixture(autouse=True)
 def _isolated_project(monkeypatch, tmp_path):
-    """把工程根指向临时目录，清空 RunStatus 登记。"""
+    """把工程根指向临时目录，清空 RunStatus 登记与结果页登记（后者是模块级全局）。"""
+    from modules.stats import report
+
     monkeypatch.setenv("RAD_PROJECT", str(tmp_path))
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(report, "_WRITTEN_RESULTS_HTML", [], raising=False)
     receipt.reset_tracking()
     yield
     receipt.reset_tracking()
@@ -171,3 +174,93 @@ def test_missing_input_is_recorded_not_guessed(tmp_path, monkeypatch):
     assert entry["sha256"] is None
     assert entry["bytes"] is None
     assert entry["note"]
+
+
+def _stub_results(monkeypatch, mapping):
+    from modules.stats import report
+
+    monkeypatch.setattr(
+        report,
+        "written_results_html",
+        lambda: [{"out_dir": str(d), "outcome": o} for d, o in mapping],
+    )
+
+
+def test_receipt_lands_in_single_result_dir(tmp_path, monkeypatch):
+    _write_settings(tmp_path)
+    out_dir = tmp_path / "Group"
+    out_dir.mkdir()
+    _stub_results(monkeypatch, [(out_dir, "Group")])
+
+    target = receipt.emit_run_receipt(started_at=time.time())
+
+    assert target is not None
+    assert target.parent == out_dir
+
+
+def test_multi_outcome_keeps_one_receipt_in_pipeline_dir(tmp_path, monkeypatch):
+    _write_settings(tmp_path)
+    first = tmp_path / "A"
+    second = tmp_path / "B"
+    for folder, name in ((first, "ResultsA.html"), (second, "ResultsB.html")):
+        folder.mkdir()
+        (folder / name).write_text("<html></html>", encoding="utf-8")
+    _stub_results(monkeypatch, [(first, "A"), (second, "B")])
+
+    target = receipt.emit_run_receipt(started_at=time.time())
+
+    assert target is not None
+    assert target.parent.name == "pipeline" and target.parent.parent.name == "ref"
+    assert len(list((tmp_path / "ref" / "pipeline").glob(receipt.PREFIX + "*.json"))) == 1
+    payload = json.loads(target.read_text(encoding="utf-8"))
+    assert {entry["outcome"] for entry in payload["outputs"]} == {"A", "B"}
+
+
+def test_inputs_include_external_file(tmp_path, monkeypatch):
+    _write_settings(tmp_path)
+    main_file = tmp_path / "main.csv"
+    main_file.write_text("ID,Group\n1,0\n", encoding="utf-8")
+    ext_file = tmp_path / "ext.csv"
+    ext_file.write_text("ID,Group\n9,1\n", encoding="utf-8")
+    monkeypatch.setattr(cfg, "INPUT", str(main_file), raising=False)
+    monkeypatch.setattr(cfg, "EXTERNAL_FILE", str(ext_file), raising=False)
+    monkeypatch.setattr(cfg, "EXTERNAL_TESTS", [], raising=False)
+
+    rec = receipt.build_receipt(started_at=time.time())
+
+    assert [Path(entry["path"]).name for entry in rec["inputs"]] == ["main.csv", "ext.csv"]
+    assert [entry["rows"] for entry in rec["inputs"]] == [1, 1]
+
+
+def test_outputs_collect_tables_xlsx(tmp_path, monkeypatch):
+    _write_settings(tmp_path)
+    out_dir = tmp_path / "Group"
+    out_dir.mkdir()
+    (out_dir / "TablesGroup.xlsx").write_bytes(b"xlsx")
+    (out_dir / "ResultsGroup.html").write_text("<html></html>", encoding="utf-8")
+    _stub_results(monkeypatch, [(out_dir, "Group")])
+
+    names = {Path(entry["path"]).name for entry in receipt._output_entries()}
+
+    assert {"TablesGroup.xlsx", "ResultsGroup.html"} <= names
+
+
+def test_receipt_retries_in_pipeline_dir_when_result_dir_unwritable(tmp_path, monkeypatch):
+    _write_settings(tmp_path)
+    out_dir = tmp_path / "Group"
+    out_dir.mkdir()
+    _stub_results(monkeypatch, [(out_dir, "Group")])
+    real_write = receipt._write
+    calls = {"n": 0}
+
+    def flaky(target, record):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise OSError("read-only result folder")
+        return real_write(target, record)
+
+    monkeypatch.setattr(receipt, "_write", flaky)
+    target = receipt.emit_run_receipt(started_at=time.time())
+
+    assert target is not None
+    assert target.parent.name == "pipeline"

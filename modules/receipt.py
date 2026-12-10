@@ -3,8 +3,9 @@
 只记录事实：谁、用什么代码与配置、吃什么输入、产出什么。
 不阻断运行：字段拿不到就写 null 并给 note；本模块任何异常只打印 warn，不改 exit code。
 
-落点：``<工程>/ref/pipeline/run-receipt-<YYYYMMDD-HHMMSS>.json``，一次进程一份；
-多结局 / 多配对在 ``outputs[].outcome`` 里区分，不按 outcome 拆文件。``--dry-run`` 不写。
+落点：唯一结果夹时写进该结果夹；多结局 / 多配对（多个结果夹）或无结果夹时写
+``<工程>/ref/pipeline/run-receipt-<YYYYMMDD-HHMMSS>.json``。一次进程一份，
+多个结局在 ``outputs[].outcome`` 里区分，不按 outcome 拆文件。``--dry-run`` 不写。
 
 配置：无。工程根按 ``RAD_PROJECT`` 或 cwd 解析（``modules.config.ini_io.resolve_project_dir``）。
 
@@ -254,14 +255,51 @@ def _output_entries() -> List[Dict[str, Any]]:
     except Exception:
         targets = []
     if not targets:
-        out_dir = str(getattr(_cfg(), "OUT_DIR", "") or "").strip()
-        if out_dir:
-            targets = [(Path(out_dir), "")]
+        out_dir = _configured_out_dir()
+        if out_dir is not None:
+            targets = [(out_dir, "")]
     entries: List[Dict[str, Any]] = []
     seen: set[str] = set()
     for out_dir, outcome in targets:
         entries.extend(_scan_dir(out_dir, outcome, seen))
     return entries
+
+
+def _configured_out_dir() -> Optional[Path]:
+    out_dir = str(getattr(_cfg(), "OUT_DIR", "") or "").strip()
+    return Path(out_dir) if out_dir else None
+
+
+def _result_dirs() -> List[Path]:
+    """本次已写出的结果夹（去重、按序）；没有结果页时退回 OUT_DIR。"""
+    dirs: List[Path] = []
+    try:
+        from modules.stats.report import written_results_html
+
+        for item in written_results_html():
+            raw = str(item.get("out_dir") or "").strip()
+            if not raw:
+                continue
+            path = Path(raw)
+            if path.is_dir() and path not in dirs:
+                dirs.append(path)
+    except Exception:
+        dirs = []
+    if not dirs:
+        out_dir = _configured_out_dir()
+        if out_dir is not None and out_dir.is_dir():
+            dirs = [out_dir]
+    return dirs
+
+
+def _receipt_dir() -> Path:
+    """回执落点：唯一结果夹时落该夹；多结局 / 多配对或无结果夹落 ref\\pipeline。"""
+    dirs = _result_dirs()
+    if len(dirs) == 1:
+        return dirs[0]
+    from modules.config.ini_io import project_pipeline_dir
+
+    return Path(project_pipeline_dir())
 
 
 def _env_entry() -> Dict[str, Any]:
@@ -349,14 +387,25 @@ def emit_run_receipt(
             return None
         record = build_receipt(started_at=started_at, finished_at=finished_at, failed=failed)
         stamp = datetime.now(TZ).strftime("%Y%m%d-%H%M%S")
-        target = Path(project_pipeline_dir()) / f"{PREFIX}{stamp}.json"
-        target.write_text(
-            json.dumps(record, ensure_ascii=False, indent=2) + "\n",
-            encoding="utf-8",
-            newline="\n",
-        )
+        name = f"{PREFIX}{stamp}.json"
+        target = _receipt_dir() / name
+        try:
+            _write(target, record)
+        except OSError:
+            # 结果夹不可写时退回 ref\pipeline，不让回执默默消失
+            target = Path(project_pipeline_dir()) / name
+            _write(target, record)
         print(f"  ◆ run-receipt: {target}", flush=True)
         return target
     except Exception as exc:
         print(f"  ⚠ run-receipt skipped: {exc}", flush=True)
         return None
+
+
+def _write(target: Path, record: Dict[str, Any]) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(
+        json.dumps(record, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+        newline="\n",
+    )
