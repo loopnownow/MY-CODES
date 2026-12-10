@@ -1275,6 +1275,7 @@ class CombinedCtx:
 
 
 def _combined_extra(cc, layer, scores_map) -> Dict[str, np.ndarray]:
+    """验证层其余 Combined_* 组的概率（锁定临床变量与该组分数，重估系数）。"""
     """验证层：其余 Combined_* 组的概率（锁定临床变量与该组分数，重估系数）。"""
     comb_specs = cc.comb_specs
     _primary_comb = cc.primary_comb
@@ -1579,6 +1580,7 @@ def _refit_nc(cc, layer, rad_res):
 
 
 def _combined_features(cc):
+    """入选临床特征、comb_specs 与训练集 Combined 概率（p_comb_map）。"""
     data = cc.data
     res_test = cc.res_test
     train_clin_feat = cc.train_clin_feat
@@ -1684,6 +1686,7 @@ def _combined_features(cc):
 
 
 def _combined_nomogram(cc):
+    """建列线图：按 NOMOGRAM_SOURCE 用分数或拟合前入选特征。"""
     _te_clin = cc._te_clin
     _te_scores = cc._te_scores
     _te_y = cc._te_y
@@ -1734,6 +1737,7 @@ def _combined_nomogram(cc):
 
 
 def _combined_train_probs(cc):
+    """train 的 Clinical OLS 与 Clinical/RadScore/Combined 概率。"""
     data = cc.data
     p_comb_map = cc.p_comb_map
     res_train = cc.res_train
@@ -1800,6 +1804,7 @@ def _combined_train_probs(cc):
 
 
 def _combined_train_eval(cc):
+    """train 合并 ROC / 校准 / DCA（含 Reader 对照曲线）。"""
     data = cc.data
     merged_roc = cc.merged_roc
     p_clin_tr = cc.p_clin_tr
@@ -1852,6 +1857,362 @@ def _combined_train_eval(cc):
                      data.train.label[ok], dataset_label="train")
 
 
+def _combined_validate(cc):
+    """内部 test 循环 + 亚组/外验（锁死主模型；异常进 run_status.warn）。"""
+    apply_train_rad = cc.apply_train_rad
+    data = cc.data
+    external_layers = cc.external_layers
+    external_results = cc.external_results
+    merged_roc = cc.merged_roc
+    res_test = cc.res_test
+    run_status = cc.run_status
+    subgroup_results = cc.subgroup_results
+    val_mode = cc.val_mode
+    val_probs = cc.val_probs
+
+    val_jobs = []
+    val_probs: Dict[str, tuple] = {}
+    if res_test is not None and len(data.test.label) > 0:
+        val_jobs.append(("test", data.test, res_test["rad"]))
+
+    for ds_label, layer, rad_layer in val_jobs:
+        print(f"  Validation [{ds_label}]  VAL_MODE={val_mode}")
+        if val_mode == "refit":
+            p_c, p_r, p_comb, rs = _refit_val_scores(cc, layer, rad_layer)
+        else:
+            p_c, p_r, p_comb = _val_scores(cc, layer, rad_layer)
+            rs = _score_payload(rad_layer)
+        val_probs[ds_label] = (p_c, p_r, p_comb, layer)
+        ml = merged_roc(layer, rs, p_clin=p_c, p_comb=p_comb, rad_res=rad_layer)
+        if ml:
+            plot_roc(ml, layer.label, dataset_label=ds_label, val_mode=val_mode)
+            _maybe_td_rocs(ds_label, ml, layer)
+        ml_dca = {}
+        if p_c is not None:
+            ml_dca["Clinical"] = p_c
+        pmap = getattr(rad_layer, "score_probs", None) or {}
+        if pmap:
+            ml_dca.update(pmap)
+        elif p_r is not None:
+            ml_dca["RadScore"] = p_r
+        if p_comb is not None:
+            ml_dca["Combined"] = p_comb
+        ml_dca = _add_reader_to_dca(ml_dca, layer.clin)
+        if getattr(cfg, "DO_CALIBRATION", False) and p_comb is not None:
+            plot_calibration(
+                p_comb, layer.label,
+                model_name="Combined", dataset_label=ds_label,
+                recalibrate=(val_mode == "apply_formula"),
+            )
+        if getattr(cfg, "DO_DCA", False) and ml_dca:
+            ok = np.ones(len(layer.label), dtype=bool)
+            for v in ml_dca.values():
+                ok &= np.isfinite(np.asarray(v, dtype=float))
+            if ok.sum() >= 10:
+                plot_dca({k: np.asarray(v)[ok] for k, v in ml_dca.items()},
+                         layer.label[ok], dataset_label=ds_label)
+
+    if _subgroup_eval_mode():
+        try:
+            subgroup_results = _run_subgroup_eval(
+                data=data,
+                res_test=res_test,
+                apply_radscore=apply_train_rad,
+                score_layer=partial(_val_scores, cc),
+                merged_roc=merged_roc,
+                add_dca=_add_reader_to_dca,
+                val_mode=_subgroup_val_mode(),
+                refit_layer=partial(_refit_val_scores, cc),
+            )
+        except Exception as e:
+            run_status.warn("subgroup", e)
+    if external_layers:
+        try:
+            external_results = _run_external_eval(
+                layers=external_layers,
+                apply_radscore=apply_train_rad,
+                score_layer=partial(_val_scores, cc),
+                merged_roc=merged_roc,
+                add_dca=_add_reader_to_dca,
+                val_mode=_external_val_mode(),
+                refit_layer=partial(_refit_val_scores, cc),
+            )
+        except Exception as e:
+            run_status.warn("external", e)
+
+    cc.external_results = external_results
+    cc.subgroup_results = subgroup_results
+    cc.val_probs = val_probs
+
+
+def _combined_nri(cc):
+    """NRI/IDI 各臂计算与 combined_info 组装。"""
+    combined_info = cc.combined_info
+    data = cc.data
+    p_clin_tr = cc.p_clin_tr
+    p_comb_tr = cc.p_comb_tr
+    p_rad_map = cc.p_rad_map
+    p_rad_tr = cc.p_rad_tr
+    res_test = cc.res_test
+    res_train = cc.res_train
+    run_status = cc.run_status
+    train_clin_feat = cc.train_clin_feat
+    val_mode = cc.val_mode
+    val_probs = cc.val_probs
+
+    nri_blocks: List[dict] = []
+    if getattr(cfg, "DO_NRI", False):
+        gmap = group_label_map(data.train)
+        old_spec = getattr(cfg, "NRI_MODEL_OLD", ["clinical"])
+        new_spec = getattr(cfg, "NRI_MODEL_NEW", ["combined"])
+        cutoff = getattr(cfg, "NRI_CUTOFF", [0.0, 0.3, 0.7, 1.0])
+        arms = nri_old_arms(old_spec, score_names=list(cc.tr_scores))
+        try:
+            test_pack = val_probs.get("test")
+            use_test = (
+                test_pack is not None
+                and test_pack[3] is not None
+                and len(test_pack[3].label) >= 10
+            )
+            if use_test:
+                p_c_n, p_r_n, p_comb_n, nri_layer = test_pack
+                y_nri = nri_layer.label
+                layer_name = "test"
+                apparent = False
+                gmap = group_label_map(nri_layer)
+            else:
+                p_c_n, p_r_n, p_comb_n = p_clin_tr, p_rad_tr, p_comb_tr
+                y_nri = data.train.label
+                layer_name = "train"
+                apparent = True
+                gmap = group_label_map(data.train)
+        except Exception as e:
+            run_status.warn("NRI", e)
+            use_test = False
+            arms = []
+        reader = getattr(cfg, "READER_COMPARE_COL", None)
+        # 组学分数在评估层的概率与分数向量：NRI/IDI 旧模型可写成分数名或其展示名。
+        score_probs = (
+            dict(getattr(res_test["rad"], "score_probs", None) or {})
+            if use_test else dict(p_rad_map)
+        )
+        _score_vecs = _score_payload(res_test["rad"] if use_test else res_train["rad"])
+        score_vecs = (
+            _score_vecs if isinstance(_score_vecs, dict)
+            else ({"RadScore": _score_vecs} if _score_vecs is not None else {})
+        )
+        for i, arm in enumerate(arms):
+            label = arm[0] if len(arm) == 1 else ", ".join(arm)
+            slug = _nri_slug(label)
+            try:
+                print(
+                    f"  NRI/IDI layer={layer_name} apparent={apparent}  "
+                    f"old={arm} new={new_spec}"
+                    + (f"  reader={reader}" if reader else "")
+                )
+                p_old = _spec_to_prob(
+                    arm, p_c_n, p_r_n, p_comb_n, score_probs=score_probs,
+                )
+                p_new = _spec_to_prob(
+                    new_spec, p_c_n, p_r_n, p_comb_n, score_probs=score_probs,
+                )
+                if p_old is not None and p_new is not None:
+                    nri_one = nri_from_probs(
+                        p_old, p_new, y_nri, cutoff=cutoff, seed=cfg.SEED,
+                        apparent=apparent, layer=layer_name,
+                    )
+                else:
+                    frame_clin = nri_layer.clin if use_test else data.train.clin
+                    frame_rad = (
+                        res_test["rad"].radscore if use_test else res_train["rad"].radscore
+                    )
+                    x1 = resolve_model_frame(
+                        arm, frame_clin, train_clin_feat,
+                        frame_rad, side_name="NRI_OLD",
+                        score_payload=score_vecs,
+                    )
+                    x2 = resolve_model_frame(
+                        new_spec, frame_clin, train_clin_feat,
+                        frame_rad, side_name="NRI_NEW",
+                        score_payload=score_vecs,
+                    )
+                    nri_one = nri(
+                        x1, x2, y_nri, cutoff=cutoff, seed=cfg.SEED,
+                        apparent=True, layer=layer_name + "+refit",
+                    )
+                print(
+                    f"  NRI [{label}] total = {nri_one['NRI_total']:.4f}  "
+                    f"(n={nri_one.get('n_used')}  bins={nri_one.get('n_risk_bins')}  "
+                    f"cutoff={nri_one.get('cutoff')})"
+                )
+                chord_label = layer_name if i == 0 else f"{layer_name}_{slug}"
+                counts = nri_one.get("chord_counts")
+                n0, n1 = gmap.get(0, "Negative"), gmap.get(1, "Positive")
+                chord_file = ""
+                if counts and sum(counts) > 0:
+                    chord_a, chord_b, chord_c, chord_d = chord_sector_labels(n0, n1)
+                    cir_plot(
+                        counts,
+                        a=chord_a,
+                        b=chord_b,
+                        c=chord_c,
+                        d=chord_d,
+                        title_0=f"Reclassification ({n0})",
+                        title_1=f"Reclassification ({n1})",
+                        dataset_label=chord_label,
+                    )
+                    chord_file = f"chord_{chord_label}.png"
+                nri_one["group_labels"] = gmap
+                idi_one = None
+                idi_file = ""
+                try:
+                    if nri_one.get("p_old") is None:
+                        raise RuntimeError("IDI skipped: no locked NRI probabilities")
+                    idi_one = idi_from_probs(
+                        nri_one["p_old"], nri_one["p_new"], nri_one["y"],
+                        seed=cfg.SEED,
+                        apparent=bool(nri_one.get("apparent")),
+                        layer=str(nri_one.get("layer") or ""),
+                    )
+                    print(
+                        f"  IDI [{label}] ({idi_one.get('layer')} N={idi_one.get('n_used')}) "
+                        f"= {idi_one['IDI']:.4f}  "
+                        f"(95% CI {idi_one['IDI_CI_low']:.4f}–{idi_one['IDI_CI_high']:.4f})"
+                    )
+                    idi_one["group_labels"] = gmap
+                    idi_stem = "idi" if i == 0 else f"idi_{slug}"
+                    plot_idi(
+                        idi_one,
+                        dataset_label=str(nri_one.get("layer") or layer_name),
+                        group_labels=gmap,
+                        file_stem=idi_stem,
+                    )
+                    idi_file = f"{idi_stem}.png"
+                except Exception as e:
+                    run_status.warn(f"IDI {label}", e)
+                nri_blocks.append({
+                    "nri": nri_one,
+                    "idi": idi_one,
+                    "old_label": label,
+                    "chord_file": chord_file,
+                    "idi_file": idi_file,
+                })
+            except Exception as e:
+                run_status.warn(f"NRI {label}", e)
+
+    nri_result = nri_blocks[0]["nri"] if nri_blocks else None
+    idi_result = nri_blocks[0]["idi"] if nri_blocks else None
+    combined_info = {
+        "nomo": cc.nomo,
+        "nri": nri_result,
+        "idi": idi_result,
+        "nri_blocks": nri_blocks,
+        "group_labels": group_label_map(data.train),
+        "clin_feat_combined": cc.clin_feat_combined,
+        "p_clin_tr": p_clin_tr,
+        "p_rad_tr": p_rad_tr,
+        "clin_score_all": None,
+        "comb_score_all": None,
+        "val_mode": val_mode,
+    }
+
+    cc.combined_info = combined_info
+
+
+def _combined_all_scores(cc):
+    """全队列 Clinical/Combined 分数，供 E/F correlation 复用。"""
+    combined_info = cc.combined_info
+    data = cc.data
+    res_all = cc.res_all
+    res_train = cc.res_train
+    run_status = cc.run_status
+    train_clin_feat = cc.train_clin_feat
+
+    with run_status.guard("clinical_score_all"):
+        if res_train["clin"].model is not None and len(train_clin_feat) > 0:
+            Xa = sm.add_constant(
+                data.all.clin[train_clin_feat].apply(pd.to_numeric, errors="coerce")
+            )
+            cols = [c for c in res_train["clin"].model.params.index if c in Xa.columns]
+            combined_info["clin_score_all"] = (
+                res_train["clin"].model.predict(Xa[cols], which="linear").to_numpy()
+            )
+    with run_status.guard("combined_score_all"):
+        if cc.nomo is not None and cc.nomo.model is not None:
+            feats = list(cc.nomo.features)
+            Xc = _nomo_frame(cc, data.all)
+            smap_all = radiomics.score_map(res_all["rad"])
+            for f in feats:
+                if f in smap_all:
+                    Xc[f] = np.asarray(smap_all[f], dtype=float)
+            use = [f for f in feats if f in Xc.columns]
+            Xm = sm.add_constant(Xc[use].apply(pd.to_numeric, errors="coerce"))
+            cols = [c for c in cc.nomo.model.params.index if c in Xm.columns]
+            combined_info["comb_score_all"] = (
+                cc.nomo.model.predict(Xm[cols], which="linear").to_numpy()
+            )
+
+
+def _combined_fallback(cc):
+    """无联合模型回退：仅入选特征 + 可选分数曲线。"""
+    apply_train_rad = cc.apply_train_rad
+    data = cc.data
+    external_layers = cc.external_layers
+    external_results = cc.external_results
+    merged_roc = cc.merged_roc
+    res_test = cc.res_test
+    res_train = cc.res_train
+    run_status = cc.run_status
+    subgroup_results = cc.subgroup_results
+    val_mode = cc.val_mode
+
+    ml_tr = merged_roc(data.train, _score_payload(res_train["rad"]),
+                               rad_res=res_train["rad"])
+    if ml_tr:
+        plot_roc(ml_tr, data.train.label, dataset_label="train", val_mode=val_mode)
+        _maybe_td_rocs("train", ml_tr, data.train)
+    val_jobs_nc = []
+    if res_test is not None and len(data.test.label) > 0:
+        val_jobs_nc.append(("test", data.test, res_test["rad"]))
+    for ds_label, layer, rad_layer in val_jobs_nc:
+        rs = _score_payload(rad_layer)
+        if val_mode == "refit":
+            rs = _validation_radscore(layer, rad_layer, res_train)
+        ml_e = merged_roc(layer, rs, rad_res=rad_layer)
+        if ml_e:
+            plot_roc(ml_e, layer.label, dataset_label=ds_label, val_mode=val_mode)
+            _maybe_td_rocs(ds_label, ml_e, layer)
+
+
+
+    if _subgroup_eval_mode():
+        with run_status.guard("subgroup"):
+            subgroup_results = _run_subgroup_eval(
+                data=data,
+                res_test=res_test,
+                apply_radscore=apply_train_rad,
+                score_layer=_score_nc,
+                merged_roc=merged_roc,
+                add_dca=None,
+                val_mode=_subgroup_val_mode(),
+                refit_layer=partial(_refit_nc, cc),
+            )
+    if external_layers:
+        with run_status.guard("external"):
+            external_results = _run_external_eval(
+                layers=external_layers,
+                apply_radscore=apply_train_rad,
+                score_layer=_score_nc,
+                merged_roc=merged_roc,
+                add_dca=None,
+                val_mode=_external_val_mode(),
+                refit_layer=partial(_refit_nc, cc),
+            )
+
+    cc.external_results = external_results
+    cc.subgroup_results = subgroup_results
+
+
 def phase_combined_models(ctx: PipelineContext, merged_roc, apply_train_rad) -> None:
     """联合模型主路径（Clin + RadScore / 列线图）与无联合模型回退。
 
@@ -1876,9 +2237,6 @@ def phase_combined_models(ctx: PipelineContext, merged_roc, apply_train_rad) -> 
     val_mode = ctx.val_mode
     run_status = ctx.run_status
     train_clin_feat = ctx.train_clin_feat
-    subgroup_results = ctx.subgroup_results
-    external_results = ctx.external_results
-    combined_info = None
     cc = CombinedCtx(
         data=data,
         res_all=res_all,
@@ -1890,6 +2248,8 @@ def phase_combined_models(ctx: PipelineContext, merged_roc, apply_train_rad) -> 
         train_clin_feat=train_clin_feat,
         merged_roc=merged_roc,
         apply_train_rad=apply_train_rad,
+        subgroup_results=ctx.subgroup_results,
+        external_results=ctx.external_results,
     )
     cc.tr_scores = radiomics.score_map(res_train["rad"])
     radiomics.register_score_display(res_train["rad"])
@@ -1905,311 +2265,13 @@ def phase_combined_models(ctx: PipelineContext, merged_roc, apply_train_rad) -> 
         _combined_nomogram(cc)
         _combined_train_probs(cc)
         _combined_train_eval(cc)
-        p_comb_tr = cc.p_comb_tr
-        p_clin_tr = cc.p_clin_tr
-        p_rad_map = cc.p_rad_map
-        p_rad_tr = cc.p_rad_tr
-        _te_scores = cc._te_scores
-        _te_clin = cc._te_clin
-        _te_y = cc._te_y
-
-        # 内部 test：应用 train 模型 + 合并 ROC（外验另走锁死评估节）
-        val_jobs = []
-        val_probs: Dict[str, tuple] = {}
-        if res_test is not None and len(data.test.label) > 0:
-            val_jobs.append(("test", data.test, res_test["rad"]))
-
-        for ds_label, layer, rad_layer in val_jobs:
-            print(f"  Validation [{ds_label}]  VAL_MODE={val_mode}")
-            if val_mode == "refit":
-                p_c, p_r, p_comb, rs = _refit_val_scores(cc, layer, rad_layer)
-            else:
-                p_c, p_r, p_comb = _val_scores(cc, layer, rad_layer)
-                rs = _score_payload(rad_layer)
-            val_probs[ds_label] = (p_c, p_r, p_comb, layer)
-            ml = merged_roc(layer, rs, p_clin=p_c, p_comb=p_comb, rad_res=rad_layer)
-            if ml:
-                plot_roc(ml, layer.label, dataset_label=ds_label, val_mode=val_mode)
-                _maybe_td_rocs(ds_label, ml, layer)
-            ml_dca = {}
-            if p_c is not None:
-                ml_dca["Clinical"] = p_c
-            pmap = getattr(rad_layer, "score_probs", None) or {}
-            if pmap:
-                ml_dca.update(pmap)
-            elif p_r is not None:
-                ml_dca["RadScore"] = p_r
-            if p_comb is not None:
-                ml_dca["Combined"] = p_comb
-            ml_dca = _add_reader_to_dca(ml_dca, layer.clin)
-            if getattr(cfg, "DO_CALIBRATION", False) and p_comb is not None:
-                plot_calibration(
-                    p_comb, layer.label,
-                    model_name="Combined", dataset_label=ds_label,
-                    recalibrate=(val_mode == "apply_formula"),
-                )
-            if getattr(cfg, "DO_DCA", False) and ml_dca:
-                ok = np.ones(len(layer.label), dtype=bool)
-                for v in ml_dca.values():
-                    ok &= np.isfinite(np.asarray(v, dtype=float))
-                if ok.sum() >= 10:
-                    plot_dca({k: np.asarray(v)[ok] for k, v in ml_dca.items()},
-                             layer.label[ok], dataset_label=ds_label)
-
-        if _subgroup_eval_mode():
-            try:
-                subgroup_results = _run_subgroup_eval(
-                    data=data,
-                    res_test=res_test,
-                    apply_radscore=apply_train_rad,
-                    score_layer=partial(_val_scores, cc),
-                    merged_roc=merged_roc,
-                    add_dca=_add_reader_to_dca,
-                    val_mode=_subgroup_val_mode(),
-                    refit_layer=partial(_refit_val_scores, cc),
-                )
-            except Exception as e:
-                run_status.warn("subgroup", e)
-        if external_layers:
-            try:
-                external_results = _run_external_eval(
-                    layers=external_layers,
-                    apply_radscore=apply_train_rad,
-                    score_layer=partial(_val_scores, cc),
-                    merged_roc=merged_roc,
-                    add_dca=_add_reader_to_dca,
-                    val_mode=_external_val_mode(),
-                    refit_layer=partial(_refit_val_scores, cc),
-                )
-            except Exception as e:
-                run_status.warn("external", e)
-
-        nri_blocks: List[dict] = []
-        if getattr(cfg, "DO_NRI", False):
-            gmap = group_label_map(data.train)
-            old_spec = getattr(cfg, "NRI_MODEL_OLD", ["clinical"])
-            new_spec = getattr(cfg, "NRI_MODEL_NEW", ["combined"])
-            cutoff = getattr(cfg, "NRI_CUTOFF", [0.0, 0.3, 0.7, 1.0])
-            arms = nri_old_arms(old_spec, score_names=list(cc.tr_scores))
-            try:
-                test_pack = val_probs.get("test")
-                use_test = (
-                    test_pack is not None
-                    and test_pack[3] is not None
-                    and len(test_pack[3].label) >= 10
-                )
-                if use_test:
-                    p_c_n, p_r_n, p_comb_n, nri_layer = test_pack
-                    y_nri = nri_layer.label
-                    layer_name = "test"
-                    apparent = False
-                    gmap = group_label_map(nri_layer)
-                else:
-                    p_c_n, p_r_n, p_comb_n = p_clin_tr, p_rad_tr, p_comb_tr
-                    y_nri = data.train.label
-                    layer_name = "train"
-                    apparent = True
-                    gmap = group_label_map(data.train)
-            except Exception as e:
-                run_status.warn("NRI", e)
-                use_test = False
-                arms = []
-            reader = getattr(cfg, "READER_COMPARE_COL", None)
-            # 组学分数在评估层的概率与分数向量：NRI/IDI 旧模型可写成分数名或其展示名。
-            score_probs = (
-                dict(getattr(res_test["rad"], "score_probs", None) or {})
-                if use_test else dict(p_rad_map)
-            )
-            _score_vecs = _score_payload(res_test["rad"] if use_test else res_train["rad"])
-            score_vecs = (
-                _score_vecs if isinstance(_score_vecs, dict)
-                else ({"RadScore": _score_vecs} if _score_vecs is not None else {})
-            )
-            for i, arm in enumerate(arms):
-                label = arm[0] if len(arm) == 1 else ", ".join(arm)
-                slug = _nri_slug(label)
-                try:
-                    print(
-                        f"  NRI/IDI layer={layer_name} apparent={apparent}  "
-                        f"old={arm} new={new_spec}"
-                        + (f"  reader={reader}" if reader else "")
-                    )
-                    p_old = _spec_to_prob(
-                        arm, p_c_n, p_r_n, p_comb_n, score_probs=score_probs,
-                    )
-                    p_new = _spec_to_prob(
-                        new_spec, p_c_n, p_r_n, p_comb_n, score_probs=score_probs,
-                    )
-                    if p_old is not None and p_new is not None:
-                        nri_one = nri_from_probs(
-                            p_old, p_new, y_nri, cutoff=cutoff, seed=cfg.SEED,
-                            apparent=apparent, layer=layer_name,
-                        )
-                    else:
-                        frame_clin = nri_layer.clin if use_test else data.train.clin
-                        frame_rad = (
-                            res_test["rad"].radscore if use_test else res_train["rad"].radscore
-                        )
-                        x1 = resolve_model_frame(
-                            arm, frame_clin, train_clin_feat,
-                            frame_rad, side_name="NRI_OLD",
-                            score_payload=score_vecs,
-                        )
-                        x2 = resolve_model_frame(
-                            new_spec, frame_clin, train_clin_feat,
-                            frame_rad, side_name="NRI_NEW",
-                            score_payload=score_vecs,
-                        )
-                        nri_one = nri(
-                            x1, x2, y_nri, cutoff=cutoff, seed=cfg.SEED,
-                            apparent=True, layer=layer_name + "+refit",
-                        )
-                    print(
-                        f"  NRI [{label}] total = {nri_one['NRI_total']:.4f}  "
-                        f"(n={nri_one.get('n_used')}  bins={nri_one.get('n_risk_bins')}  "
-                        f"cutoff={nri_one.get('cutoff')})"
-                    )
-                    chord_label = layer_name if i == 0 else f"{layer_name}_{slug}"
-                    counts = nri_one.get("chord_counts")
-                    n0, n1 = gmap.get(0, "Negative"), gmap.get(1, "Positive")
-                    chord_file = ""
-                    if counts and sum(counts) > 0:
-                        chord_a, chord_b, chord_c, chord_d = chord_sector_labels(n0, n1)
-                        cir_plot(
-                            counts,
-                            a=chord_a,
-                            b=chord_b,
-                            c=chord_c,
-                            d=chord_d,
-                            title_0=f"Reclassification ({n0})",
-                            title_1=f"Reclassification ({n1})",
-                            dataset_label=chord_label,
-                        )
-                        chord_file = f"chord_{chord_label}.png"
-                    nri_one["group_labels"] = gmap
-                    idi_one = None
-                    idi_file = ""
-                    try:
-                        if nri_one.get("p_old") is None:
-                            raise RuntimeError("IDI skipped: no locked NRI probabilities")
-                        idi_one = idi_from_probs(
-                            nri_one["p_old"], nri_one["p_new"], nri_one["y"],
-                            seed=cfg.SEED,
-                            apparent=bool(nri_one.get("apparent")),
-                            layer=str(nri_one.get("layer") or ""),
-                        )
-                        print(
-                            f"  IDI [{label}] ({idi_one.get('layer')} N={idi_one.get('n_used')}) "
-                            f"= {idi_one['IDI']:.4f}  "
-                            f"(95% CI {idi_one['IDI_CI_low']:.4f}–{idi_one['IDI_CI_high']:.4f})"
-                        )
-                        idi_one["group_labels"] = gmap
-                        idi_stem = "idi" if i == 0 else f"idi_{slug}"
-                        plot_idi(
-                            idi_one,
-                            dataset_label=str(nri_one.get("layer") or layer_name),
-                            group_labels=gmap,
-                            file_stem=idi_stem,
-                        )
-                        idi_file = f"{idi_stem}.png"
-                    except Exception as e:
-                        run_status.warn(f"IDI {label}", e)
-                    nri_blocks.append({
-                        "nri": nri_one,
-                        "idi": idi_one,
-                        "old_label": label,
-                        "chord_file": chord_file,
-                        "idi_file": idi_file,
-                    })
-                except Exception as e:
-                    run_status.warn(f"NRI {label}", e)
-
-        nri_result = nri_blocks[0]["nri"] if nri_blocks else None
-        idi_result = nri_blocks[0]["idi"] if nri_blocks else None
-        combined_info = {
-            "nomo": cc.nomo,
-            "nri": nri_result,
-            "idi": idi_result,
-            "nri_blocks": nri_blocks,
-            "group_labels": group_label_map(data.train),
-            "clin_feat_combined": cc.clin_feat_combined,
-            "p_clin_tr": p_clin_tr,
-            "p_rad_tr": p_rad_tr,
-            "clin_score_all": None,
-            "comb_score_all": None,
-            "val_mode": val_mode,
-        }
-
-        # Clinical / Combined 分数 → 全队列（用于 E/F Correlation）
-        with run_status.guard("clinical_score_all"):
-            if res_train["clin"].model is not None and len(train_clin_feat) > 0:
-                Xa = sm.add_constant(
-                    data.all.clin[train_clin_feat].apply(pd.to_numeric, errors="coerce")
-                )
-                cols = [c for c in res_train["clin"].model.params.index if c in Xa.columns]
-                combined_info["clin_score_all"] = (
-                    res_train["clin"].model.predict(Xa[cols], which="linear").to_numpy()
-                )
-        with run_status.guard("combined_score_all"):
-            if cc.nomo is not None and cc.nomo.model is not None:
-                feats = list(cc.nomo.features)
-                Xc = _nomo_frame(cc, data.all)
-                smap_all = radiomics.score_map(res_all["rad"])
-                for f in feats:
-                    if f in smap_all:
-                        Xc[f] = np.asarray(smap_all[f], dtype=float)
-                use = [f for f in feats if f in Xc.columns]
-                Xm = sm.add_constant(Xc[use].apply(pd.to_numeric, errors="coerce"))
-                cols = [c for c in cc.nomo.model.params.index if c in Xm.columns]
-                combined_info["comb_score_all"] = (
-                    cc.nomo.model.predict(Xm[cols], which="linear").to_numpy()
-                )
-
+        _combined_validate(cc)
+        _combined_nri(cc)
+        _combined_all_scores(cc)
     else:
-        # 无联合模型：入选特征 + 可选分数曲线
-        ml_tr = merged_roc(data.train, _score_payload(res_train["rad"]),
-                                   rad_res=res_train["rad"])
-        if ml_tr:
-            plot_roc(ml_tr, data.train.label, dataset_label="train", val_mode=val_mode)
-            _maybe_td_rocs("train", ml_tr, data.train)
-        val_jobs_nc = []
-        if res_test is not None and len(data.test.label) > 0:
-            val_jobs_nc.append(("test", data.test, res_test["rad"]))
-        for ds_label, layer, rad_layer in val_jobs_nc:
-            rs = _score_payload(rad_layer)
-            if val_mode == "refit":
-                rs = _validation_radscore(layer, rad_layer, res_train)
-            ml_e = merged_roc(layer, rs, rad_res=rad_layer)
-            if ml_e:
-                plot_roc(ml_e, layer.label, dataset_label=ds_label, val_mode=val_mode)
-                _maybe_td_rocs(ds_label, ml_e, layer)
+        _combined_fallback(cc)
+    ctx.combined_info = cc.combined_info
+    ctx.subgroup_results = cc.subgroup_results
+    ctx.external_results = cc.external_results
 
-
-
-        if _subgroup_eval_mode():
-            with run_status.guard("subgroup"):
-                subgroup_results = _run_subgroup_eval(
-                    data=data,
-                    res_test=res_test,
-                    apply_radscore=apply_train_rad,
-                    score_layer=_score_nc,
-                    merged_roc=merged_roc,
-                    add_dca=None,
-                    val_mode=_subgroup_val_mode(),
-                    refit_layer=partial(_refit_nc, cc),
-                )
-        if external_layers:
-            with run_status.guard("external"):
-                external_results = _run_external_eval(
-                    layers=external_layers,
-                    apply_radscore=apply_train_rad,
-                    score_layer=_score_nc,
-                    merged_roc=merged_roc,
-                    add_dca=None,
-                    val_mode=_external_val_mode(),
-                    refit_layer=partial(_refit_nc, cc),
-                )
-    ctx.combined_info = combined_info
-    ctx.subgroup_results = subgroup_results
-    ctx.external_results = external_results
 
