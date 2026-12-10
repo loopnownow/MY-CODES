@@ -24,6 +24,19 @@ OVERLAY = TEST_DIR / "ref" / ".rad_console_overlay.json"
 FIXTURE_XLSX = TEST_DIR / "test.xlsx"
 RUNNER = TEST_DIR / "run_golden.py"
 
+# 覆盖场景：fallback = 无联合模型回退；branches = 亚组 / 外验 / 生存 / 读者
+SCENARIO_DIRS = {
+    "fallback": TEST_DIR / "oos-fallback",
+    "branches": TEST_DIR / "oos-branches",
+}
+COVERAGE_TABLES = {
+    "subgroup-auc-summary",
+    "external-auc-summary",
+    "reader-agreement-summary",
+    "km-km_overall",
+    "cox-ph",
+}
+
 EXPECTED_TABLES = {
     "table1-all",
     "table2-all",
@@ -73,10 +86,53 @@ def test_fixture_config_is_portable() -> None:
     assert overlay["project"] == "test"
 
 
-def test_runner_points_at_the_committed_golden() -> None:
-    source = RUNNER.read_text(encoding="utf-8")
-    assert 'EXPECTED = PROJECT_DIR / "expected" / "golden.json"' in source
-    assert 'RESULT_HTML = Path("Group") / "ResultsGroup.html"' in source
+def _load_runner():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("run_golden_under_test", RUNNER)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_runner_points_at_the_committed_goldens() -> None:
+    runner = _load_runner()
+    assert set(runner.SCENARIOS) == {"main", "fallback", "branches"}
+    assert Path(runner.SCENARIOS["main"]["expected"]) == GOLDEN
+    for name, spec in runner.SCENARIOS.items():
+        expected = Path(spec["expected"])
+        assert expected.is_file(), f"{name}: missing golden {expected}"
+        assert spec["fixture"].is_dir(), f"{name}: missing fixture dir"
+    assert runner.RESULT_HTML == Path("Group") / "ResultsGroup.html"
+
+
+@pytest.mark.parametrize("name", sorted(SCENARIO_DIRS))
+def test_scenario_golden_is_self_consistent(name: str) -> None:
+    payload = json.loads((SCENARIO_DIRS[name] / "expected" / "golden.json").read_text(encoding="utf-8"))
+    assert gt.compare(payload, payload) == []
+    for tid, table in payload["tables"].items():
+        assert table["rows"], f"{name}/{tid} has no rows"
+        assert table["header"], f"{name}/{tid} has no header"
+
+
+@pytest.mark.parametrize("name", sorted(SCENARIO_DIRS))
+def test_scenario_settings_are_portable(name: str) -> None:
+    settings = (SCENARIO_DIRS[name] / "ref" / "settings.ini").read_text(encoding="utf-8")
+    assert not ABS_WINDOWS.search(settings), f"{name}: settings.ini carries an absolute path"
+    assert 'INPUT = "test.xlsx"' in settings
+
+
+def test_branches_golden_covers_the_uncovered_paths() -> None:
+    """亚组 / 外验 / 生存 / Cox / 读者这几条路径曾经完全没有回归覆盖。"""
+    payload = json.loads((SCENARIO_DIRS["branches"] / "expected" / "golden.json").read_text(encoding="utf-8"))
+    missing = COVERAGE_TABLES - set(payload["tables"])
+    assert not missing, f"branches golden lost coverage tables: {sorted(missing)}"
+
+
+def test_fallback_golden_stays_structural() -> None:
+    """无联合模型回退本就不出表；golden 守的是「不崩 + 不出表」这一形态。"""
+    payload = json.loads((SCENARIO_DIRS["fallback"] / "expected" / "golden.json").read_text(encoding="utf-8"))
+    assert payload["tables"] == {}
 
 
 def test_gitignore_covers_run_products() -> None:
