@@ -21,12 +21,17 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
 import numpy as np
+import pandas as pd
+import statsmodels.api as sm
 
 from modules import config as cfg
 from modules.pipeline_core import (
     RunStatus,
+    _apply_train_radscore,
+    _resolve_external_specs,
     _vectors_for_roc_names,
     group_label_map,
+    run_analysis,
 )
 from modules.stats import data_io
 from modules.stats import radiomics
@@ -34,6 +39,20 @@ from modules.stats.false_class import (
     compute_false_class,
     print_false_classification,
     save_false_classification_xlsx,
+)
+from modules.stats import advanced as advanced_stats
+from modules.stats.curves_survival import plot_survival_bundle
+from modules.stats.correlation import (
+    check_correlation,
+    clear_selected_heatmap,
+    expand_corr_predictors,
+    expand_heatmap_columns,
+    group_row_mask,
+    heatmap_wanted,
+    run_correlation,
+    select_heatmap_frames,
+    take_group_rows,
+    take_group_values,
 )
 from modules.stats.report import generate_results_html
 from modules.stats.val_mode import val_mode_label
@@ -63,6 +82,7 @@ class PipelineContext:
     corr_egfr_df: Any = None
     corr_group_df: Any = None
     advanced_info: Optional[Dict[str, Any]] = None
+    radscore_all: Any = None
     agreement_info: Any = None
     assoc_info: Any = None
 
@@ -225,3 +245,676 @@ def phase_emit_results(ctx: PipelineContext) -> None:
         assoc_info=assoc_info,
         agreement_info=agreement_info,
     )
+
+def phase_apply_radscore_all(ctx: PipelineContext) -> None:
+    """ALL 层用 TRAIN 公式打 RadScore，并出 table2_all。
+
+    输入: ctx.data / ctx.res_all / ctx.res_train / ctx.run_status
+    开关: 无（RAD 公式来自 train 结果）
+    落盘: run_analysis 内部负责
+    账本: guard "table2_all"
+    输出: 原地写 ctx.res_all["rad"]
+    """
+    data = ctx.data
+    res_all = ctx.res_all
+    res_train = ctx.res_train
+    run_status = ctx.run_status
+    rad_all_applied = _apply_train_radscore(data.all, res_train)
+    res_all["rad"] = rad_all_applied
+    if data.all.rad is not None and not data.all.rad.empty:
+        with run_status.guard("table2_all"):
+            rad_tr = res_train["rad"]
+            method = str(getattr(rad_tr, "method", "") or "lasso")
+            if list(getattr(rad_tr, "groups", None) or []):
+                res_all["rad"].table2 = radiomics.grouped_table2(
+                    rad_tr,
+                    data.all.rad.drop(columns=["Name"], errors="ignore"),
+                    data.all.label, group=data.all.group,
+                )
+                t2_all = res_all["rad"].table2
+                print(f"  All Table2 (rad, category): {0 if t2_all is None else len(t2_all)} rows")
+                keep = []
+            elif method == "logistic":
+                keep = list((getattr(rad_tr, "preprocess", None) or {}).get("keep_cols") or [])
+                pre = getattr(rad_tr, "preprocess", None)
+            else:
+                # LASSO: Table 2 on selected features (locked from train)
+                keep = list(rad_tr.features or [])
+                pre = None
+            if keep:
+                t2_all = radiomics.build_rad_table2(
+                    data.all.rad.drop(columns=["Name"], errors="ignore"),
+                    data.all.label, group=data.all.group,
+                    keep_cols=keep,
+                    preprocess=pre,
+                )
+                res_all["rad"].table2 = t2_all
+                tag = "LASSO-selected" if method != "logistic" else "pool"
+                print(f"  All Table2 (rad, {tag}): {0 if t2_all is None else len(t2_all)} rows")
+    ctx.res_all = res_all
+
+
+def phase_load_test(ctx: PipelineContext) -> Optional[dict]:
+    """内部 hold-out TEST 层装载与打分（可能为空：外验接管时）。
+
+    输入: ctx.data / ctx.res_train / ctx.train_clin_feat / ctx.val_mode / ctx.run_status
+    开关: 无
+    落盘: run_analysis 内部负责
+    账本: guard "table2_test"
+    输出: 返回 res_test 并写回 ctx.res_test
+    """
+    data = ctx.data
+    res_train = ctx.res_train
+    train_clin_feat = ctx.train_clin_feat
+    val_mode = ctx.val_mode
+    run_status = ctx.run_status
+    res_test = None
+    if data.test is not None and len(getattr(data.test, "label", [])) > 0:
+        print("\n" + "━" * 70)
+        print(f"LAYER: TEST (internal) — features locked to TRAIN  [{val_mode}]")
+        print("━" * 70)
+        rad_test_formula = _apply_train_radscore(data.test, res_train)
+        if radiomics.score_map(rad_test_formula):
+            nfeat = len(radiomics.selected_feature_names(rad_test_formula))
+            print(f"  Test RadScore from {nfeat} train features")
+        res_test = run_analysis(
+            data.test, "test",
+            rad_override=rad_test_formula,
+            fixed_clin_features=train_clin_feat,
+            skip_roc=True,
+        )
+        res_test["rad"] = rad_test_formula
+        if data.test is not None and data.test.rad is not None and not data.test.rad.empty:
+            with run_status.guard("table2_test"):
+                rad_tr = res_train["rad"]
+                method = str(getattr(rad_tr, "method", "") or "lasso")
+                if list(getattr(rad_tr, "groups", None) or []):
+                    t2_te = radiomics.grouped_table2(
+                        rad_tr,
+                        data.test.rad.drop(columns=["Name"], errors="ignore"),
+                        data.test.label, group=data.test.group,
+                    )
+                    rad_test_formula.table2 = t2_te
+                    res_test["rad"].table2 = t2_te
+                    print(f"  Test Table2 (rad, category): {0 if t2_te is None else len(t2_te)} rows")
+                    keep = []
+                elif method == "logistic":
+                    keep = list((getattr(rad_tr, "preprocess", None) or {}).get("keep_cols") or [])
+                    pre = getattr(rad_tr, "preprocess", None)
+                else:
+                    keep = list(rad_tr.features or [])
+                    pre = None
+                if keep:
+                    t2_te = radiomics.build_rad_table2(
+                        data.test.rad.drop(columns=["Name"], errors="ignore"),
+                        data.test.label, group=data.test.group,
+                        keep_cols=keep,
+                        preprocess=pre,
+                    )
+                    rad_test_formula.table2 = t2_te
+                    res_test["rad"].table2 = t2_te
+                    tag = "LASSO-selected" if method != "logistic" else "pool"
+                    print(f"  Test Table2 (rad, {tag}): {0 if t2_te is None else len(t2_te)} rows")
+    else:
+        print("\n  (no internal test split)")
+    ctx.res_test = res_test
+    return res_test
+
+
+def phase_load_external(ctx: PipelineContext) -> list:
+    """EXTERNAL 层装载（可有多份）。
+
+    输入: ctx.input_file / ctx.run_status
+    开关: cfg.EXTERNAL_TESTS 等（经 _resolve_external_specs）
+    落盘: 无
+    账本: guard "external_load"
+    输出: 返回 external_layers 并写回 ctx.external_layers
+    """
+    input_file = ctx.input_file
+    run_status = ctx.run_status
+    external_layers = []
+    input_file = input_file or cfg.INPUT
+    for spec in _resolve_external_specs(input_file):
+        name = str(spec.get("name", "ext"))
+        cs = spec.get("clin_sheet")
+        rs = spec.get("rad_sheet")
+        ext_file = spec.get("file") or input_file
+        if not cs or not rs:
+            run_status.warn(
+                "external_load",
+                f"EXTERNAL_TESTS[{name}] missing clin_sheet/rad_sheet",
+                critical=True,
+            )
+            continue
+        with run_status.guard("external_load"):
+            print(f"  load external [{name}]  file={ext_file}  clin={cs}  rad={rs}")
+            ext_layer = data_io.load_external_layer(
+                ext_file, clin_sheet=cs, rad_sheet=rs, name=name,
+                rad_id_col=str(spec.get("rad_id_col") or "").strip(),
+                block_sheets=(spec.get("sheets") or None),
+            )
+            external_layers.append({"name": name, "data": ext_layer})
+    ctx.external_layers = external_layers
+    return external_layers
+
+def phase_correlation(ctx: PipelineContext) -> Any:
+    """COMBINED CORRELATION：热图 + corr predictors/refs 表。
+
+    输入: ctx.data / ctx.res_all / ctx.res_train / ctx.train_clin_feat / ctx.combined_info
+    开关: cfg.DO_CORR / DO_HEATMAP / CORR_GROUP / HEATMAP_COLS / CORR_PREDICTORS / CORR_REFS
+    落盘: run_correlation 等内部负责
+    账本: 无
+    输出: 返回 radscore_all；写回 ctx.radscore_all 与 ctx.corr_* 三件
+    """
+    data = ctx.data
+    res_all = ctx.res_all
+    res_train = ctx.res_train
+    train_clin_feat = ctx.train_clin_feat
+    combined_info = ctx.combined_info
+    print("\n" + "━" * 70)
+    print("LAYER: COMBINED CORRELATION")
+    print("━" * 70)
+
+    do_corr = bool(getattr(cfg, "DO_CORR", True))
+    do_heatmap = bool(getattr(cfg, "DO_HEATMAP", True))
+    if not do_corr:
+        print("  DO_CORR=False — skip correlation tables.")
+    corr_group = str(getattr(cfg, "CORR_GROUP", "") or "").strip()
+    corr_mask = None
+    try:
+        corr_mask = group_row_mask(data.all.group, corr_group, len(data.all.clin))
+    except ValueError as exc:
+        print(f"  ⚠ {exc} — 相关分析改用全部样本")
+        corr_group = ""
+        corr_mask = None
+    if corr_group and corr_mask is not None:
+        print(f"  Corr group: {corr_group} (N={int(corr_mask.sum())})")
+    else:
+        print("  Corr group: 全部")
+    clin_hm = take_group_rows(data.all.clin, corr_mask)
+    rad_hm = take_group_rows(data.all.rad, corr_mask)
+    label_hm = data.all.label if corr_mask is None else np.asarray(data.all.label)[corr_mask]
+
+    # Score extras (RadScore / Clinical / Combined) shared by heatmap + corr tables.
+    score_names = list(radiomics.score_map(res_train["rad"]))
+    rad_selected_names = radiomics.selected_feature_names(res_train["rad"])
+    extra_pred = {}
+    for _sname, _svec in radiomics.score_map(res_all["rad"]).items():
+        got = take_group_values(_svec, corr_mask)
+        if corr_mask is not None and got is None:
+            print(f"  ⚠ {_sname} 行数与组别筛选不一致，相关表未按组别截断这一列")
+            got = _svec
+        if got is not None:
+            extra_pred[str(_sname)] = got
+    radscore_all = extra_pred.get("RadScore")
+    if combined_info is not None:
+        if combined_info.get("clin_score_all") is not None:
+            clin_score = take_group_values(combined_info["clin_score_all"], corr_mask)
+            if clin_score is None and corr_mask is not None:
+                print("  ⚠ Clinical 分数行数与组别筛选不一致，相关表未按组别截断这一列")
+                clin_score = combined_info["clin_score_all"]
+            extra_pred["Clinical"] = clin_score
+        if combined_info.get("comb_score_all") is not None:
+            comb_score = take_group_values(combined_info["comb_score_all"], corr_mask)
+            if comb_score is None and corr_mask is not None:
+                print("  ⚠ Combined 分数行数与组别筛选不一致，相关表未按组别截断这一列")
+                comb_score = combined_info["comb_score_all"]
+            extra_pred["Combined"] = comb_score
+
+    # Inject score columns into heatmap clinical frame so HEATMAP_COLS tokens resolve.
+    if extra_pred and clin_hm is not None:
+        clin_hm = clin_hm.copy()
+        n_hm = len(clin_hm)
+        for _ek, _ev in extra_pred.items():
+            if _ev is None:
+                continue
+            _arr = np.asarray(_ev)
+            if len(_arr) == n_hm:
+                clin_hm[_ek] = _arr
+
+    # 热图只读 HEATMAP_COLS。Clinical / RadScore = 评分 + 入选成分。空名单不画。
+    drew_heatmap = False
+    if do_heatmap:
+        heatmap_raw = heatmap_wanted(getattr(cfg, "HEATMAP_COLS", None))
+        clin_have = set() if clin_hm is None else set(clin_hm.columns)
+        rad_have = set() if rad_hm is None else set(rad_hm.columns)
+        clin_screened = [c for c in train_clin_feat if c in clin_have]
+        rad_screened = [c for c in rad_selected_names if c in rad_have]
+        heatmap_names, heatmap_empty = expand_heatmap_columns(
+            heatmap_raw, clin_screened, rad_screened, score_names=score_names,
+            keep_score=False,
+        )
+        for name in heatmap_empty:
+            print(f"  ⚠ HEATMAP_COLS {name!r} 没有筛选后的列，已跳过")
+        if not heatmap_names:
+            if heatmap_raw:
+                print("  HEATMAP_COLS 展开后没有可画的列 — skip heatmap.")
+            else:
+                print("  HEATMAP_COLS 为空 — skip heatmap.")
+        else:
+            rad_sel, clin_sel, heatmap_missing = select_heatmap_frames(
+                heatmap_names, clin_hm, rad_hm, label_hm,
+            )
+            for name in heatmap_missing:
+                print(f"  ⚠ HEATMAP_COLS {name!r} 不在临床列或组学列里，已跳过")
+            print(
+                "  Heatmap columns: "
+                f"clin={list(clin_sel.columns)} rad={list(rad_sel.columns)}"
+            )
+            if clin_sel.shape[1] + rad_sel.shape[1] == 0:
+                print("  Heatmap has no columns — skip.")
+            else:
+                run_correlation(rad_df=rad_sel, clin_df=clin_sel, dataset_label="selected")
+                drew_heatmap = True
+    else:
+        print("  DO_HEATMAP=False — skip heatmap.")
+    if not drew_heatmap:
+        clear_selected_heatmap()
+
+    # 相关表：CORR_REFS × CORR_PREDICTORS（只出表，不出图）。空名单 = 不出参考表。
+    corr_predictors = list(getattr(cfg, "CORR_PREDICTORS",
+                                    ["RadScore", "Clinical", "Combined"]))
+    corr_predictors = expand_corr_predictors(
+        corr_predictors,
+        rad_selected=rad_selected_names,
+        clin_selected=list(train_clin_feat or []),
+        score_names=score_names,
+    )
+    corr_refs = [str(x).strip() for x in (getattr(cfg, "CORR_REFS", None) or []) if str(x).strip()]
+    corr_refs = expand_corr_predictors(
+        corr_refs,
+        rad_selected=rad_selected_names,
+        clin_selected=list(train_clin_feat or []),
+        score_names=score_names,
+    )
+    if not do_corr:
+        corr_refs = []
+
+    print(f"  Corr predictors: {corr_predictors}")
+    if not corr_refs:
+        print("  Corr refs: （空）— skip Correlation with reference variables")
+    else:
+        print(f"  Corr refs (tables only): {corr_refs}")
+    corr_ref_tables: dict[str, pd.DataFrame] = {}
+    from dataclasses import replace
+    corr_layer = data.all if corr_mask is None else replace(
+        data.all,
+        clin=clin_hm,
+        rad=rad_hm if rad_hm is not None else data.all.rad,
+        label=label_hm,
+    )
+    for ref in corr_refs:
+        # 列名对齐只在 check_correlation。这里不再单独把 Age 改成 Age/age。
+        corr_ref_tables[ref] = check_correlation(
+            corr_layer, radscore=radscore_all, ref_col=ref,
+            targets=corr_predictors, extra_predictors=extra_pred, seed=cfg.SEED,
+        )
+    # One-version deprecated aliases (positional: first / second table).
+    _corr_values = list(corr_ref_tables.values())
+    corr_egfr_df = _corr_values[0] if _corr_values else None
+    corr_group_df = _corr_values[1] if len(_corr_values) > 1 else None
+    ctx.corr_ref_tables = corr_ref_tables
+    ctx.corr_egfr_df = corr_egfr_df
+    ctx.corr_group_df = corr_group_df
+    ctx.radscore_all = radscore_all
+    return radscore_all
+
+def phase_survival(ctx: PipelineContext) -> None:
+    """生存分析（DO_SURVIVAL）：KM / Cox / 切点，落盘与账本由下层负责。
+
+    输入: ctx.data / ctx.combined_info / ctx.radscore_all / ctx.res_train /
+          ctx.train_clin_feat / ctx.run_status
+    开关: cfg.DO_SURVIVAL(+BY_RISK/BY_GROUP) / DO_COX(+MODELS/PIECEWISE/STABILITY) /
+          SURVIVAL_* / GROUP_SOURCE_COL
+    落盘: plot_survival_bundle 等内部负责
+    账本: guard survival_km / km_combined_lp_cut / km_clinical_lp_cut / cox_models
+    输出: 无
+    """
+    data = ctx.data
+    combined_info = ctx.combined_info
+    radscore_all = ctx.radscore_all
+    res_train = ctx.res_train
+    train_clin_feat = ctx.train_clin_feat
+    run_status = ctx.run_status
+    if bool(getattr(cfg, "DO_SURVIVAL", False)):
+        with run_status.guard("survival_km"):
+            t_all = getattr(data.all, "time", None)
+            if t_all is None:
+                print("\n  ⚠ Survival skipped: no time vector (check SURVIVAL_TIME_COL)")
+            else:
+                risk_all = None
+                risk_name = "Combined"
+                risk_tr = None
+                nomo_obj = None if combined_info is None else combined_info.get("nomo")
+                if combined_info is not None:
+                    if combined_info.get("comb_score_all") is not None:
+                        risk_all = np.asarray(combined_info["comb_score_all"], dtype=float)
+                        risk_name = "Combined"
+                        if nomo_obj is not None and nomo_obj.model is not None:
+                            with run_status.guard("km_combined_lp_cut"):
+                                Xc = data.train.clin.copy()
+                                smap_tr = radiomics.score_map(res_train["rad"])
+                                for f in list(nomo_obj.features):
+                                    if f in smap_tr:
+                                        Xc[f] = np.asarray(smap_tr[f], dtype=float)
+                                use = [f for f in nomo_obj.features if f in Xc.columns]
+                                Xm = sm.add_constant(
+                                    Xc[use].apply(pd.to_numeric, errors="coerce")
+                                )
+                                cols = [
+                                    c for c in nomo_obj.model.params.index if c in Xm.columns
+                                ]
+                                risk_tr = nomo_obj.model.predict(
+                                    Xm[cols], which="linear"
+                                ).to_numpy()
+                    elif combined_info.get("clin_score_all") is not None:
+                        risk_all = np.asarray(combined_info["clin_score_all"], dtype=float)
+                        risk_name = "Clinical"
+                        if res_train["clin"].model is not None and len(train_clin_feat) > 0:
+                            with run_status.guard("km_clinical_lp_cut"):
+                                Xtr = sm.add_constant(
+                                    data.train.clin[train_clin_feat].apply(
+                                        pd.to_numeric, errors="coerce"
+                                    )
+                                )
+                                cols = [
+                                    c for c in res_train["clin"].model.params.index
+                                    if c in Xtr.columns
+                                ]
+                                risk_tr = res_train["clin"].model.predict(
+                                    Xtr[cols], which="linear"
+                                ).to_numpy()
+                if risk_all is None and radscore_all is not None:
+                    risk_all = np.asarray(radscore_all, dtype=float)
+                    risk_name = "RadScore"
+                    risk_tr = (
+                        np.asarray(res_train["rad"].radscore, dtype=float)
+                        if res_train["rad"].radscore is not None else None
+                    )
+                cut = None
+                if risk_tr is not None and np.isfinite(risk_tr).sum() >= 5:
+                    cut = float(np.nanmedian(risk_tr))
+                do_risk = bool(getattr(cfg, "DO_SURVIVAL_BY_RISK", True))
+                time_unit = str(getattr(cfg, "SURVIVAL_TIME_UNIT", "months") or "months")
+                event = getattr(data.all, "event", None)
+                if event is None:
+                    event = data.all.label
+                do_group = bool(getattr(cfg, "DO_SURVIVAL_BY_GROUP", False))
+                gcol = str(getattr(cfg, "SURVIVAL_GROUP_COL", "") or "").strip()
+                group_vec = None
+                group_name = gcol or "Group"
+                if do_group:
+                    if gcol and gcol in getattr(data.all, "clin").columns:
+                        group_vec = data.all.clin[gcol]
+                    else:
+                        base_g = getattr(data, "baseline_group", None)
+                        if base_g is not None and len(base_g) == len(np.asarray(t_all)):
+                            group_vec = base_g
+                            if gcol:
+                                group_name = gcol
+                        else:
+                            group_vec = data.all.group
+                    if group_vec is None:
+                        print("  ⚠ DO_SURVIVAL_BY_GROUP set but no group vector — skip group KM")
+                        do_group = False
+                plot_survival_bundle(
+                    t_all,
+                    event,
+                    risk_score=risk_all if do_risk else None,
+                    risk_name=risk_name,
+                    dataset_label="all",
+                    time_unit=time_unit,
+                    median_cut=cut,
+                    do_cox=bool(getattr(cfg, "DO_COX", False)),
+                    group=group_vec,
+                    group_name=group_name,
+                    do_group=do_group,
+                )
+                # Declarative multivariable / piecewise / stability Cox (default off)
+                if bool(getattr(cfg, "DO_COX_MODELS", False)) or bool(
+                    getattr(cfg, "DO_COX_PIECEWISE", False)
+                ) or bool(getattr(cfg, "DO_COX_STABILITY", False)):
+                    from modules.stats import cox_models as _coxm
+                    # Prefer cox_clin (model frame + SKIP cols named by Cox config)
+                    clin_cox = getattr(data, "cox_clin", None)
+                    if clin_cox is None or len(clin_cox) != len(np.asarray(t_all)):
+                        clin_cox = getattr(data, "baseline_clin", None)
+                    if clin_cox is None or len(clin_cox) != len(np.asarray(t_all)):
+                        clin_cox = data.all.clin
+                    clin_cox = clin_cox.copy()
+                    # Fallback: attach group labels only if still missing
+                    gsrc = str(getattr(cfg, "GROUP_SOURCE_COL", "") or "").strip()
+                    if gsrc and gsrc not in clin_cox.columns:
+                        base_g = getattr(data, "baseline_group", None)
+                        if base_g is not None and len(base_g) == len(clin_cox):
+                            clin_cox[gsrc] = pd.Series(base_g).astype(str).to_numpy()
+                    if gcol and gcol not in clin_cox.columns:
+                        base_g = getattr(data, "baseline_group", None)
+                        if base_g is not None and len(base_g) == len(clin_cox):
+                            clin_cox[gcol] = pd.Series(base_g).astype(str).to_numpy()
+                    with run_status.guard("cox_models"):
+                        if bool(getattr(cfg, "DO_COX_MODELS", False)):
+                            _coxm.run_cox_models(
+                                clin_cox, t_all, event, dataset_label="all",
+                            )
+                        if bool(getattr(cfg, "DO_COX_PIECEWISE", False)):
+                            _coxm.run_piecewise_cox(
+                                clin_cox, t_all, event, dataset_label="all",
+                            )
+                        if bool(getattr(cfg, "DO_COX_STABILITY", False)):
+                            _coxm.run_cox_stability(
+                                clin_cox, t_all, event, dataset_label="all",
+                            )
+
+def phase_advanced(ctx: PipelineContext) -> Optional[Dict[str, Any]]:
+    """VIF / DAG / SHAP / 中介（train）。
+
+    输入: ctx.data / ctx.res_train / ctx.train_clin_feat / ctx.run_status
+    开关: cfg.DO_ADVANCED（False 时跳过并打印）、cfg.SKIP_CLIN_FEATURES
+    落盘: advanced_stats 内部负责
+    账本: warn "advanced"
+    输出: 返回 advanced_info 并写回 ctx.advanced_info
+    """
+    data = ctx.data
+    res_train = ctx.res_train
+    train_clin_feat = ctx.train_clin_feat
+    run_status = ctx.run_status
+    advanced_info = None
+    if not bool(getattr(cfg, "DO_ADVANCED", True)):
+        print("  DO_ADVANCED=False — skip DAG / SHAP / mediation.")
+    else:
+        try:
+            # ClinicalScore：用 train 最终临床模型在全 train 上预测（对齐长度）
+            clin_score_tr_full = None
+            if res_train["clin"].model is not None and len(train_clin_feat) > 0:
+                try:
+                    Xtr = sm.add_constant(
+                        data.train.clin[train_clin_feat].apply(pd.to_numeric, errors="coerce")
+                    )
+                    cols = [c for c in res_train["clin"].model.params.index if c in Xtr.columns]
+                    clin_score_tr_full = (
+                        res_train["clin"].model.predict(Xtr[cols], which="linear").to_numpy()
+                    )
+                except Exception as e:
+                    print(f"  ⚠ ClinicalScore for advanced stats: {e}")
+
+            _adv_scores = radiomics.score_map(res_train["rad"])
+            _adv_rs = _adv_scores.get("RadScore") if set(_adv_scores) == {"RadScore"} else None
+            frame_tr = advanced_stats.build_analysis_frame(
+                data.train.clin,
+                data.train.label,
+                radscore=_adv_rs,
+                clin_score=clin_score_tr_full,
+            )
+            cand_feats = list(getattr(res_train["clin"], "candidates", None) or [])
+            if not cand_feats:
+                # 回退：Table1 候选 ≈ 非 skip 临床列
+                skip = set(getattr(cfg, "SKIP_CLIN_FEATURES", []))
+                cand_feats = [c for c in data.train.clin.columns if c not in skip]
+
+            # SHAP 仅组学：train 上入选特征。分类时各类用自己的训练集标准化。
+            rad_feat_df = None
+            rad_use_cols: List[str] = []
+            _shap_groups = list(getattr(res_train["rad"], "groups", None) or [])
+            if _shap_groups:
+                frames = []
+                for g in _shap_groups:
+                    cols = [c for c in (g.features or []) if c in data.train.rad.columns]
+                    if not cols:
+                        continue
+                    params = getattr(g, "preprocess", None)
+                    if params:
+                        scaled = radiomics.apply_preprocess(
+                            data.train.rad.drop(columns=["Name"], errors="ignore"),
+                            params,
+                        )
+                        frames.append(scaled.reindex(columns=cols).reset_index(drop=True))
+                    else:
+                        frames.append(data.train.rad[cols].reset_index(drop=True))
+                if frames:
+                    rad_feat_df = pd.concat(frames, axis=1)
+                    rad_feat_df = rad_feat_df.loc[:, ~rad_feat_df.columns.duplicated()]
+                    rad_use_cols = list(rad_feat_df.columns)
+            else:
+                rad_feats = list(res_train["rad"].features or [])
+                if rad_feats:
+                    rad_use_cols = [c for c in rad_feats if c in data.train.rad.columns]
+                    if rad_use_cols:
+                        params = getattr(res_train["rad"], "preprocess", None)
+                        if params:
+                            scaled = radiomics.apply_preprocess(
+                                data.train.rad.drop(columns=["Name"], errors="ignore"),
+                                params,
+                            )
+                            rad_feat_df = scaled.reindex(columns=rad_use_cols).reset_index(drop=True)
+                        else:
+                            rad_feat_df = data.train.rad[rad_use_cols].reset_index(drop=True)
+
+            advanced_info = advanced_stats.run_advanced_stats(
+                frame_tr,
+                candidate_features=cand_feats,
+                selected_features=train_clin_feat,
+                radscore=_adv_rs,
+                clin_score=clin_score_tr_full,
+                label=data.train.label,
+                rad_feature_df=rad_feat_df,
+                rad_feature_names=rad_use_cols or None,
+            )
+        except Exception as e:
+            run_status.warn("advanced", e)
+            advanced_info = None
+    ctx.advanced_info = advanced_info
+    return advanced_info
+
+def phase_reader_agreement(ctx: PipelineContext) -> Any:
+    """读者一致性（DO_READER_AGREEMENT）。
+
+    输入: ctx.data / ctx.run_status
+    开关: cfg.DO_READER_AGREEMENT / AGREEMENT_GOLD_COL / TRAIN_RATIO
+    落盘: run_reader_agreement 内部负责
+    账本: warn "reader"
+    输出: 返回 agreement_info 并写回 ctx.agreement_info
+    """
+    data = ctx.data
+    run_status = ctx.run_status
+    agreement_info = None
+    if bool(getattr(cfg, "DO_READER_AGREEMENT", False)):
+        try:
+            from modules.stats.reader_agreement import (
+                normalize_circles,
+                run_reader_agreement,
+            )
+
+            # OUTCOME_COLS are implicit-SKIP'd and dropped from data.all.clin.
+            # cox_clin restores GROUP_SOURCE_COL / AGREEMENT_GOLD_COL as original
+            # strings from the pre-encode source (t2777u).
+            _agree_clin = data.all.clin
+            _cox = getattr(data, "cox_clin", None)
+            _golds = {
+                str(getattr(cfg, "AGREEMENT_GOLD_COL", "Pathology") or "Pathology").strip()
+            }
+            for _circ in normalize_circles():
+                _g = str(_circ.get("gold_col") or "").strip()
+                if _g:
+                    _golds.add(_g)
+            _missing = [
+                g for g in sorted(_golds)
+                if g and _agree_clin is not None and g not in _agree_clin.columns
+            ]
+            if (
+                _missing
+                and _cox is not None
+                and all(g in _cox.columns for g in _missing)
+            ):
+                _agree_clin = _cox
+                print(
+                    "  reader_agreement: gold "
+                    + ",".join(_missing)
+                    + " restored from cox_clin (SKIP-dropped on modeling frame)"
+                )
+
+            agreement_info = run_reader_agreement(
+                _agree_clin,
+                train_ratio=float(getattr(cfg, "TRAIN_RATIO", 1.0) or 1.0),
+            )
+            for _cname, _n in (agreement_info.get("circle_n") or {}).items():
+                print(f"  reader_agreement[{_cname}]: n={_n}")
+            if agreement_info.get("warnings"):
+                for msg in agreement_info["warnings"]:
+                    print(f"  ⚠ reader_agreement: {msg}")
+        except Exception as e:
+            run_status.warn("reader_agreement", e)
+    ctx.agreement_info = agreement_info
+    return agreement_info
+
+def phase_assoc(ctx: PipelineContext) -> Any:
+    """关联分析（run_assoc）。
+
+    输入: ctx.data / ctx.res_all / ctx.res_train / ctx.train_clin_feat /
+          ctx.combined_info / ctx.run_status
+    开关: 无（参数由 run_assoc 内部按 settings 取）
+    落盘: run_assoc 内部负责
+    账本: warn "assoc"
+    输出: 返回 assoc_info 并写回 ctx.assoc_info
+    """
+    data = ctx.data
+    res_all = ctx.res_all
+    res_train = ctx.res_train
+    train_clin_feat = ctx.train_clin_feat
+    combined_info = ctx.combined_info
+    run_status = ctx.run_status
+    assoc_info = None
+    try:
+        from modules.stats.assoc import run_assoc
+        assoc_extras: Dict[str, object] = {}
+        for _sname, _svec in radiomics.score_map(res_all.get("rad")).items():
+            assoc_extras[str(_sname)] = np.asarray(_svec, dtype=float)
+        if combined_info is not None:
+            if combined_info.get("clin_score_all") is not None:
+                assoc_extras["Clinical"] = np.asarray(
+                    combined_info["clin_score_all"], dtype=float
+                )
+            if combined_info.get("comb_score_all") is not None:
+                assoc_extras["Combined"] = np.asarray(
+                    combined_info["comb_score_all"], dtype=float
+                )
+        assoc_info = run_assoc(
+            data.all,
+            extras=assoc_extras or None,
+            rad_selected=radiomics.selected_feature_names(res_train["rad"]),
+            clin_selected=list(train_clin_feat or []),
+            score_names=list(radiomics.score_map(res_train["rad"])),
+        )
+        if assoc_info and assoc_info.get("warnings"):
+            for msg in assoc_info["warnings"]:
+                print(f"  ⚠ assoc: {msg}")
+        elif assoc_info and assoc_info.get("partial"):
+            print(f"  Partial pairs: {len(assoc_info['partial'])}")
+    except Exception as e:
+        text = str(e)
+        # 列名对不上必须停。不要写成警告后再出带 NA 的结果页。
+        if text.startswith("找不到列") or text.startswith("缺少列") or "对上不止一列" in text:
+            raise
+        run_status.warn("assoc", e)
+    ctx.assoc_info = assoc_info
+    return assoc_info
