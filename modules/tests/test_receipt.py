@@ -264,3 +264,118 @@ def test_receipt_retries_in_pipeline_dir_when_result_dir_unwritable(tmp_path, mo
 
     assert target is not None
     assert target.parent.name == "pipeline"
+
+
+def _complete_record() -> dict:
+    return {
+        "task": "demo",
+        "fine_ids": [],
+        "codes": {
+            "version": "4.3.4",
+            "commit": None,
+            "modules_dir": "D:/x/modules",
+            "canonical": True,
+        },
+        "config": {
+            "path": "D:/x/ref/settings.ini",
+            "sha256": "abc",
+            "keys": {"SEED": 1, "TRAIN_RATIO": 0.7, "SPLIT_COL": "", "VAL_MODE": "lock_threshold"},
+        },
+        "seed": {"value": 1, "source": "config"},
+        "inputs": [{"path": "D:/x/data.xlsx", "sha256": "def", "bytes": 10, "rows": 3}],
+        "outputs": [
+            {"path": "D:/x/Group/ResultsGroup.html", "sha256": "ghi", "bytes": 5, "kind": "report"}
+        ],
+        "env": {},
+        "started_at": "2026-12-11T00:00:00+08:00",
+        "finished_at": "2026-12-11T00:01:00+08:00",
+        "status": "ok",
+        "status_reason": "",
+    }
+
+
+def test_validate_receipt_passes_on_complete_record():
+    assert receipt.validate_receipt(_complete_record()) == []
+
+
+def test_validate_receipt_flags_missing_fields():
+    record = _complete_record()
+    record["task"] = ""
+    record["config"]["sha256"] = None
+    record["seed"]["source"] = ""
+    record["inputs"] = []
+    record["started_at"] = ""
+
+    missing = receipt.validate_receipt(record)
+
+    assert {"task", "config.sha256", "seed.source", "inputs", "started_at"} <= set(missing)
+
+
+def test_validate_receipt_allows_null_input_with_note():
+    record = _complete_record()
+    record["inputs"] = [{"path": "D:/x/nope.csv", "sha256": None, "note": "file not found"}]
+    assert receipt.validate_receipt(record) == []
+
+
+def test_validate_receipt_requires_outputs_only_when_ok():
+    record = _complete_record()
+    record["outputs"] = []
+    assert "outputs" in receipt.validate_receipt(record)
+
+    record["status"] = "failed"
+    assert "outputs" not in receipt.validate_receipt(record)
+
+
+def test_emit_reports_incomplete_when_config_unreadable(tmp_path):
+    # 不写 settings.ini → config.sha256 为 null → 门禁应报缺
+    target = receipt.emit_run_receipt(started_at=time.time())
+
+    assert target is not None
+    assert "config.sha256" in receipt.incomplete_fields()
+
+
+def test_emit_marks_gate_failure_when_write_raises(tmp_path, monkeypatch):
+    _write_settings(tmp_path)
+
+    def boom(target, record):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(receipt, "_write", boom)
+    target = receipt.emit_run_receipt(started_at=time.time())
+
+    assert target is None
+    assert "receipt" in receipt.incomplete_fields()
+
+
+def test_gate_passes_on_real_emit(tmp_path, monkeypatch):
+    _write_settings(tmp_path)
+    out_dir = tmp_path / "Group"
+    out_dir.mkdir()
+    (out_dir / "ResultsGroup.html").write_text("<html></html>", encoding="utf-8")
+    _stub_results(monkeypatch, [(out_dir, "Group")])
+
+    target = receipt.emit_run_receipt(started_at=time.time())
+
+    assert target is not None
+    assert receipt.incomplete_fields() == []
+
+
+def test_dry_run_clears_gate_flag(tmp_path, monkeypatch):
+    from modules.utils import dry_run
+
+    _write_settings(tmp_path)
+    receipt._last_missing.append("stale")
+    monkeypatch.setattr(dry_run, "enabled", lambda *a, **k: True)
+
+    assert receipt.emit_run_receipt(started_at=time.time()) is None
+    assert receipt.incomplete_fields() == []
+
+
+def test_gate_exit_code_keeps_existing_failure():
+    receipt.reset_tracking()
+    assert receipt.gate_exit_code(0) == 0
+    assert receipt.gate_exit_code(2) == 2
+
+    receipt._last_missing.append("task")
+    assert receipt.gate_exit_code(0) == 1
+    assert receipt.gate_exit_code(2) == 2

@@ -544,12 +544,14 @@ def main(argv: list[str] | None = None) -> None:
         traceback.print_exc()
         code = 1
     finally:
-        # 运行回执：一次进程一份，落 ref/pipeline/；失败路径也留档（status=failed）
+        # 运行回执：一次进程一份；失败路径也留档（status=failed）。
+        # v0.2 门禁：回执缺必填字段 = 本次运行失败（模型内 exit code 置 1）。
         receipt.emit_run_receipt(
             started_at=started_at,
             finished_at=time.time(),
             failed=bool(code),
         )
+        code = receipt.gate_exit_code(code)
         # 恢复 stdio 并关闭日志
         if log_f is not None:
             try:

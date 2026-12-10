@@ -1,7 +1,9 @@
-"""运行回执 — 记录规范 v0.1（{RULES} core/run-receipt.md）。
+"""运行回执 — 记录规范 v0.2（{RULES} core/run-receipt.md），已启用门禁。
 
 只记录事实：谁、用什么代码与配置、吃什么输入、产出什么。
-不阻断运行：字段拿不到就写 null 并给 note；本模块任何异常只打印 warn，不改 exit code。
+门禁：必填字段缺失（`validate_receipt()`）即判本次运行失败——`main()` 把 exit code 置 1；
+「拿不到」的字段允许写 null，但必须在 note 里说明，不算缺字段。
+回执模块自身崩溃同样算失败（宁可红，不可静默丢账）。
 
 落点：唯一结果夹时写进该结果夹；多结局 / 多配对（多个结果夹）或无结果夹时写
 ``<工程>/ref/pipeline/run-receipt-<YYYYMMDD-HHMMSS>.json``。一次进程一份，
@@ -41,6 +43,8 @@ STATUS_MAP = {"OK": "ok", "INCOMPLETE": "partial", "FAILED": "failed"}
 _STATUS_ORDER = {"ok": 0, "partial": 1, "failed": 2}
 
 _tracked: List[Any] = []
+_last_missing: List[str] = []
+STATUSES = {"ok", "partial", "failed"}
 
 
 def track(status: Any) -> None:
@@ -49,8 +53,67 @@ def track(status: Any) -> None:
 
 
 def reset_tracking() -> None:
-    """清空登记（测试用）。"""
+    """清空登记与门禁结果（测试用）。"""
     _tracked.clear()
+    _last_missing.clear()
+
+
+def incomplete_fields() -> List[str]:
+    """最近一次回执的缺字段清单；空列表表示过门（v0.2 门禁）。"""
+    return list(_last_missing)
+
+
+def gate_exit_code(code: int) -> int:
+    """把回执门禁并进进程退出码：已有非零码保持，缺字段则至少 1。"""
+    if code:
+        return code
+    return 1 if _last_missing else 0
+
+
+def validate_receipt(record: Dict[str, Any]) -> List[str]:
+    """v0.2 门禁判据：返回缺失或不可信的必填字段，空列表即过门。
+
+    「拿不到就写 null + note」的字段不在这里判死（规范 §1 允许），
+    但 note 必须写；真缺失（路径、哈希、种子来源、时间戳、状态）一律算缺。
+    """
+    missing: List[str] = []
+    if not str(record.get("task") or "").strip():
+        missing.append("task")
+    codes = record.get("codes") or {}
+    for key in ("version", "modules_dir"):
+        if not str(codes.get(key) or "").strip():
+            missing.append(f"codes.{key}")
+    if "canonical" not in codes or codes.get("canonical") is None:
+        missing.append("codes.canonical")
+    config = record.get("config") or {}
+    if not str(config.get("path") or "").strip():
+        missing.append("config.path")
+    if not str(config.get("sha256") or "").strip():
+        missing.append("config.sha256")
+    keys = config.get("keys") or {}
+    for key in CONFIG_KEYS:
+        if key not in keys:
+            missing.append(f"config.keys.{key}")
+    seed = record.get("seed") or {}
+    if not str(seed.get("source") or "").strip():
+        missing.append("seed.source")
+    inputs = record.get("inputs") or []
+    if not inputs:
+        missing.append("inputs")
+    for index, entry in enumerate(inputs):
+        if not str(entry.get("path") or "").strip():
+            missing.append(f"inputs[{index}].path")
+        elif not str(entry.get("sha256") or "").strip() and not str(entry.get("note") or "").strip():
+            missing.append(f"inputs[{index}].sha256或note")
+    status = str(record.get("status") or "")
+    if status not in STATUSES:
+        missing.append("status")
+    elif status == "ok" and not (record.get("outputs") or []):
+        missing.append("outputs")
+    for key in ("started_at", "finished_at"):
+        if not str(record.get(key) or "").strip():
+            missing.append(key)
+    return missing
 
 
 def _cfg() -> Any:
@@ -383,9 +446,11 @@ def emit_run_receipt(
         from modules.config.ini_io import project_pipeline_dir
         from modules.utils import dry_run
 
+        _last_missing.clear()
         if dry_run.enabled():
             return None
         record = build_receipt(started_at=started_at, finished_at=finished_at, failed=failed)
+        _last_missing.extend(validate_receipt(record))
         stamp = datetime.now(TZ).strftime("%Y%m%d-%H%M%S")
         name = f"{PREFIX}{stamp}.json"
         target = _receipt_dir() / name
@@ -396,9 +461,15 @@ def emit_run_receipt(
             target = Path(project_pipeline_dir()) / name
             _write(target, record)
         print(f"  ◆ run-receipt: {target}", flush=True)
+        if _last_missing:
+            print(
+                "  ⚠ run-receipt INCOMPLETE（v0.2 门禁）: " + ", ".join(_last_missing),
+                flush=True,
+            )
         return target
     except Exception as exc:
         print(f"  ⚠ run-receipt skipped: {exc}", flush=True)
+        _last_missing.append("receipt")
         return None
 
 
