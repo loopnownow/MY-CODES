@@ -677,8 +677,15 @@ def collect_cox_frame_columns() -> List[str]:
     _add(getattr(cfg, "COX_STABILITY_TERM", ""))
     _add(getattr(cfg, "SURVIVAL_GROUP_COL", ""))
     _add(getattr(cfg, "GROUP_SOURCE_COL", ""))
-    # Keep agreement gold on cox_clin when it was SKIP-dropped from modeling clin.
+    # Keep agreement gold / reader columns on cox_clin when SKIP-dropped from modeling clin,
+    # so phase_reader_agreement can restore them instead of failing on missing columns.
     _add(getattr(cfg, "AGREEMENT_GOLD_COL", ""))
+    for circle in list(getattr(cfg, "AGREEMENT_CIRCLES", None) or []):
+        if not isinstance(circle, dict):
+            continue
+        _add(circle.get("gold_col"))
+        for reader in list(circle.get("reader_cols") or []):
+            _add(reader)
     return out
 
 

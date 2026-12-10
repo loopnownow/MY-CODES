@@ -836,11 +836,46 @@ def phase_advanced(ctx: PipelineContext) -> Optional[Dict[str, Any]]:
     ctx.advanced_info = advanced_info
     return advanced_info
 
+def _agreement_needed_columns() -> set:
+    """读者一致性要用的列：金标准 + id 列 + 各圈的读者列。"""
+    from modules.stats.reader_agreement import normalize_circles
+
+    needed = {str(getattr(cfg, "AGREEMENT_GOLD_COL", "Pathology") or "Pathology").strip()}
+    id_col = str(getattr(cfg, "AGREEMENT_ID_COL", "") or "").strip()
+    if id_col:
+        needed.add(id_col)
+    for circle in normalize_circles():
+        gold = str(circle.get("gold_col") or "").strip()
+        if gold:
+            needed.add(gold)
+        for reader in circle.get("reader_cols") or []:
+            reader = str(reader).strip()
+            if reader:
+                needed.add(reader)
+    return {col for col in needed if col}
+
+
+def _restore_agreement_frame(clin, cox, needed):
+    """建模帧缺列（SKIP 掉 / ID 被丢）时回退到 cox_clin。
+
+    返回 ``(frame, 已还原列, 仍缺列)``；仍缺列由调用方报错，不静默降级。
+    """
+    if clin is None:
+        return clin, [], sorted(col for col in needed if col)
+    missing = [col for col in sorted(needed) if col and col not in clin.columns]
+    if not missing:
+        return clin, [], []
+    if cox is not None and all(col in cox.columns for col in missing):
+        return cox, missing, []
+    return clin, [], missing
+
+
 def phase_reader_agreement(ctx: PipelineContext) -> Any:
     """读者一致性（DO_READER_AGREEMENT）。
 
     输入: ctx.data / ctx.run_status
-    开关: cfg.DO_READER_AGREEMENT / AGREEMENT_GOLD_COL / TRAIN_RATIO
+    开关: cfg.DO_READER_AGREEMENT / AGREEMENT_GOLD_COL / AGREEMENT_ID_COL / AGREEMENT_CIRCLES /
+          TRAIN_RATIO
     落盘: run_reader_agreement 内部负责
     账本: warn "reader"
     输出: 返回 agreement_info 并写回 ctx.agreement_info
@@ -850,37 +885,26 @@ def phase_reader_agreement(ctx: PipelineContext) -> Any:
     agreement_info = None
     if bool(getattr(cfg, "DO_READER_AGREEMENT", False)):
         try:
-            from modules.stats.reader_agreement import (
-                normalize_circles,
-                run_reader_agreement,
-            )
+            from modules.stats.reader_agreement import run_reader_agreement
 
-            # OUTCOME_COLS are implicit-SKIP'd and dropped from data.all.clin.
-            # cox_clin restores GROUP_SOURCE_COL / AGREEMENT_GOLD_COL as original
-            # strings from the pre-encode source (t2777u).
-            _agree_clin = data.all.clin
-            _cox = getattr(data, "cox_clin", None)
-            _golds = {
-                str(getattr(cfg, "AGREEMENT_GOLD_COL", "Pathology") or "Pathology").strip()
-            }
-            for _circ in normalize_circles():
-                _g = str(_circ.get("gold_col") or "").strip()
-                if _g:
-                    _golds.add(_g)
-            _missing = [
-                g for g in sorted(_golds)
-                if g and _agree_clin is not None and g not in _agree_clin.columns
-            ]
-            if (
-                _missing
-                and _cox is not None
-                and all(g in _cox.columns for g in _missing)
-            ):
-                _agree_clin = _cox
+            # OUTCOME_COLS 隐式 SKIP，金标准 / id 列 / 读者列都可能因此掉出建模帧。
+            # cox_clin 保留 SKIP 前的原值，三类列统一从那里还原（不只金标准）。
+            _needed = _agreement_needed_columns()
+            _agree_clin, _restored, _unresolved = _restore_agreement_frame(
+                data.all.clin, getattr(data, "cox_clin", None), _needed
+            )
+            if _restored:
                 print(
-                    "  reader_agreement: gold "
-                    + ",".join(_missing)
+                    "  reader_agreement: "
+                    + ",".join(_restored)
                     + " restored from cox_clin (SKIP-dropped on modeling frame)"
+                )
+            if _unresolved:
+                raise RuntimeError(
+                    "reader agreement columns missing from both modeling frame and "
+                    "cox_clin: " + ", ".join(_unresolved)
+                    + "（金标准 / 读者列走 AGREEMENT_CIRCLES，行标识走 AGREEMENT_ID_COL；"
+                    "标识不能用 CLIN_ID_COL 本身，它必被建模帧丢掉）"
                 )
 
             agreement_info = run_reader_agreement(
@@ -2273,5 +2297,3 @@ def phase_combined_models(ctx: PipelineContext, merged_roc, apply_train_rad) -> 
     ctx.combined_info = cc.combined_info
     ctx.subgroup_results = cc.subgroup_results
     ctx.external_results = cc.external_results
-
-

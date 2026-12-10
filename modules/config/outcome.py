@@ -407,8 +407,18 @@ def set_outcome(outcome: str, out_dir_base: str | None = None) -> None:
     _pub("GROUP_DISPLAY_POS", pos)
     _pub("GROUP_DISPLAY_NEG", neg)
     # FORCE_INTER 缺键=继承公共；某结局覆盖不写进其它结局
-    # 亚组列缺省空（不做分层评估）
+    # 亚组列只认 OUTCOME_OVERRIDES。顶层写了也会在这里被清掉，所以非空时必须出声，
+    # 否则用户会以为在跑分层评估，实际整段被跳过。
     if "SUBGROUP_COL" not in ov:
+        common_sub = str(getattr(S, "SUBGROUP_COL", "") or "").strip()
+        if common_sub:
+            print(
+                f"  ⚠ SUBGROUP_COL={common_sub!r} 只在顶层配置，结局 {outcome!r} 的 "
+                "OUTCOME_OVERRIDES 未声明该键 → 本结局不做亚组分层；"
+                f"要分层请写 OUTCOME_OVERRIDES = {{\"{outcome}\": {{\"SUBGROUP_COL\": "
+                f"{common_sub!r}}}}}",
+                flush=True,
+            )
         _pub("SUBGROUP_COL", "")
 
     for k, v in ov.items():
