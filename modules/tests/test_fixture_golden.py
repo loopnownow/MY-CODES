@@ -30,6 +30,7 @@ EXPECTED_TABLES = {
     "table1-train-test",
     "table2-train-test",
     "uni-train",
+    "multivar-pool-train",
     "table2-lasso-train",
     "combined-coef-train",
     "roc-metrics-train-test",
