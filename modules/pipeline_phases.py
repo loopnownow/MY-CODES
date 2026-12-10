@@ -25,8 +25,18 @@ import pandas as pd
 import statsmodels.api as sm
 
 from modules import config as cfg
+from modules.config.blocks import combined_block_names, combined_mode
 from modules.pipeline_core import (
     RunStatus,
+    _external_val_mode,
+    _nri_slug,
+    _score_payload,
+    _spec_to_prob,
+    _subgroup_eval_mode,
+    _subgroup_val_mode,
+    _validation_radscore,
+    nri_old_arms,
+    resolve_model_frame,
     _maybe_td_rocs,
     _parse_pairwise,
     _apply_train_radscore,
@@ -36,6 +46,15 @@ from modules.pipeline_core import (
     run_analysis,
 )
 from modules.stats import data_io
+from modules.stats.models import build_nomogram
+from modules.stats.nri_cir import (
+    chord_sector_labels,
+    cir_plot,
+    idi_from_probs,
+    nri,
+    nri_from_probs,
+    plot_idi,
+)
 from modules.stats import radiomics
 from modules.stats.false_class import (
     compute_false_class,
@@ -60,7 +79,11 @@ from modules.stats.correlation import (
     take_group_values,
 )
 from modules.stats.report import generate_results_html
-from modules.stats.val_mode import val_mode_label
+from modules.stats.val_mode import (
+    refit_clinical_prob,
+    refit_combined_prob,
+    val_mode_label,
+)
 
 
 @dataclass
@@ -1205,3 +1228,826 @@ def _run_external_eval(
         except Exception as e:
             print(f"  ⚠ external panels failed: {e}")
     return out
+
+
+def phase_combined_models(ctx: PipelineContext, merged_roc, apply_train_rad) -> None:
+    """联合模型主路径（Clin + RadScore / 列线图）与无联合模型回退。
+
+    覆盖：入选特征、comb_specs、nomogram、训练概率、train ROC/DCA/Calibration、
+    test/subgroup/external 验证循环、NRI/IDI、combined_info 组装与全队列分数。
+    原 run_pipeline L295-1086 逐字搬入；11 个内部闭包保持原样（仍在本函数内）。
+
+    输入: ctx.data / ctx.res_all / ctx.res_train / ctx.res_test / ctx.external_layers /
+          ctx.val_mode / ctx.run_status / ctx.train_clin_feat
+    额外: merged_roc（partial 的 ROC 装配）/ apply_train_rad（partial 的 train 公式）
+    开关: DO_NOMOGRAM / NOMOGRAM_SOURCE / DO_NRI / DO_CALIBRATION / DO_DCA / NRI_*
+    落盘: 下层函数负责（ROC/DCA/校准/NRI 图与表）
+    账本: clinical_ols / clinical_score_train / clinical_score_all / combined_score_all /
+          val_clinical_score ×3 / subgroup / external
+    输出: 写回 ctx.combined_info / ctx.subgroup_results / ctx.external_results
+    """
+    data = ctx.data
+    res_all = ctx.res_all
+    res_train = ctx.res_train
+    res_test = ctx.res_test
+    external_layers = ctx.external_layers
+    val_mode = ctx.val_mode
+    run_status = ctx.run_status
+    train_clin_feat = ctx.train_clin_feat
+    subgroup_results = ctx.subgroup_results
+    external_results = ctx.external_results
+    combined_info = None
+    _tr_scores = radiomics.score_map(res_train["rad"])
+    radiomics.register_score_display(res_train["rad"])
+    # 临床分数名（数据预览角色表里设）：只改图例/表头显示，内部键仍是 Clinical。
+    _clin_disp = str(getattr(cfg, "CLIN_SCORE", "") or "").strip()
+    if _clin_disp and _clin_disp != "Clinical":
+        radiomics.SCORE_DISPLAY["Clinical"] = _clin_disp
+        print(f"  Clinical score display name: {_clin_disp}", flush=True)
+    has_rs = bool(_tr_scores)
+    do_nomo = bool(getattr(cfg, "DO_NOMOGRAM", True))
+    if do_nomo or has_rs or train_clin_feat:
+        print("\n" + "━" * 70)
+        if has_rs and list(_tr_scores) == ["RadScore"]:
+            print("LAYER: COMBINED MODEL (Clin + RadScore)")
+        elif has_rs:
+            print("LAYER: COMBINED MODEL (Clin + " + ", ".join(_tr_scores) + ")")
+        else:
+            print("LAYER: CLINICAL MODEL / NOMOGRAM (no radiomics)")
+        print("━" * 70)
+
+        # Combined / nomogram = FORCE_MODEL_FEATURES（空则用 Selected = 多因素 p 默认）+ RadScore。
+        # FORCE_CLIN_FOR_ROC 只额外进 ROC/NRI/DCA，不得把已入选/强制入模的列从列线图里剔除。
+        nomo_exclude = set(
+            getattr(cfg, "READER_COLS", None)
+            or getattr(cfg, "_READER_COLS", None)
+            or []
+        )
+        reader_col = getattr(cfg, "READER_COMPARE_COL", None)
+        if reader_col:
+            nomo_exclude.add(reader_col)
+
+        clin_feat_combined = []
+        seen = set()
+        force_nomo_raw = [c for c in list(getattr(cfg, "FORCE_MODEL_FEATURES", []) or []) if c]
+        _rs_names = {"radscore", "rad_score"}
+        force_nomo_has_rs = any(str(c).strip().lower() in _rs_names for c in force_nomo_raw)
+        force_nomo = [
+            c for c in force_nomo_raw
+            if str(c).strip().lower() not in _rs_names
+        ]
+        src_feat = force_nomo or train_clin_feat
+        for f in src_feat:
+            if f in nomo_exclude:
+                continue
+            if f in data.train.clin.columns and f not in seen:
+                clin_feat_combined.append(f)
+                seen.add(f)
+        if force_nomo_has_rs and not has_rs:
+            print("  ⚠ FORCE_MODEL_FEATURES 含 RadScore，但当前无可用 RadScore（检查 rad sheet / 组学）")
+        extra_roc = [
+            c for c in list(getattr(cfg, "FORCE_CLIN_FOR_ROC", []) or [])
+            if c and c not in seen and str(c).strip().lower() not in _rs_names
+        ]
+        if extra_roc:
+            print(f"  Extra ROC/NRI/DCA cols (not required in nomogram): {', '.join(extra_roc)}")
+        elif reader_col:
+            print(f"  Reader comparator (ROC/NRI only, not in nomogram): {reader_col}")
+        if not has_rs:
+            _score_label = ""
+        elif list(_tr_scores) == ["RadScore"]:
+            _score_label = " + RadScore"
+        else:
+            _score_label = " + " + ", ".join(_tr_scores)
+        print(f"  Nomogram clinical features ({len(clin_feat_combined)}): "
+              f"{', '.join(clin_feat_combined) or '（无）'}"
+              + _score_label)
+
+        _te_scores = (
+            radiomics.score_map(res_test["rad"])
+            if (res_test and res_test.get("rad")) else {}
+        )
+        _te_clin = data.test.clin if (data.test is not None and len(getattr(data.test, "label", [])) > 0) else None
+        _te_y = data.test.label if _te_clin is not None else None
+
+        # ── Combined：每块分别（临床 + 该块分数）+ 联合（临床 + 全部纳入块分数） ──
+        _cmode = combined_mode()
+        _joint_names = combined_block_names(list(_tr_scores)) if _tr_scores else []
+        comb_specs: Dict[str, Dict[str, np.ndarray]] = {}
+        if _joint_names:
+            if len(_joint_names) > 1:
+                for _n in _joint_names:
+                    _blk = _n[len("RadScore_"):] if _n.startswith("RadScore_") else _n
+                    comb_specs[f"Combined_{_blk}"] = {_n: _tr_scores[_n]}
+                comb_specs["Combined"] = {n: _tr_scores[n] for n in _joint_names}
+            else:
+                comb_specs["Combined"] = {_joint_names[0]: _tr_scores[_joint_names[0]]}
+        _primary_comb = (
+            "Combined"
+            if (_cmode == "joint" or len(comb_specs) <= 1)
+            else next(iter(comb_specs))
+        )
+        if comb_specs:
+            print(
+                f"  Combined 口径: {_cmode} → 主模型 {_primary_comb}"
+                + (f"；同时输出: {', '.join(k for k in comb_specs if k != _primary_comb)}"
+                   if len(comb_specs) > 1 else "")
+            )
+        p_comb_map: Dict[str, np.ndarray] = {}
+        for _cname, _cmap in comb_specs.items():
+            _p = refit_combined_prob(data.train.clin, data.train.label, clin_feat_combined, _cmap)
+            if _p is None:
+                print(f"  ⚠ {_cname} 训练集拟合失败 — 跳过该组")
+                continue
+            p_comb_map[_cname] = _p
+
+        def _combined_extra(layer, scores_map) -> Dict[str, np.ndarray]:
+            """验证层：其余 Combined_* 组的概率（锁定临床变量与该组分数，重估系数）。"""
+            out: Dict[str, np.ndarray] = {}
+            scores_map = scores_map or {}
+            for _cname, _cmap in comb_specs.items():
+                if _cname == _primary_comb:
+                    continue
+                part = {k: scores_map[k] for k in _cmap if scores_map.get(k) is not None}
+                if not part:
+                    continue
+                _p = refit_combined_prob(layer.clin, layer.label, clin_feat_combined, part)
+                if _p is not None:
+                    out[_cname] = _p
+            return out
+
+        nomo = None
+        _nomo_src = str(getattr(cfg, "NOMOGRAM_SOURCE", "post") or "post").strip().lower()
+        _nomo_pre = _nomo_src in ("pre", "both")
+        _nomo_post = _nomo_src in ("post", "both")
+        _nomo_rad_feats = radiomics.selected_feature_names(res_train["rad"])
+        if _nomo_pre and not _nomo_rad_feats and not clin_feat_combined:
+            print("  ⚠ NOMOGRAM_SOURCE 要拟合前特征，但组学无入选特征 — 退回分数口径")
+            _nomo_pre, _nomo_post = False, True
+
+        def _nomo_frame(src) -> Optional[pd.DataFrame]:
+            """列线图自变量表：临床变量 +（pre/both）组学入选特征原值。
+
+            src 可以是数据层（有 .clin/.rad），也可以直接是临床表。
+            """
+            if src is None:
+                return None
+            if hasattr(src, "clin"):
+                df = src.clin.copy()
+                rad = getattr(src, "rad", None)
+            else:
+                df = src.copy()
+                rad = None
+            if _nomo_pre and _nomo_rad_feats and rad is not None:
+                for f in _nomo_rad_feats:
+                    if f in rad.columns:
+                        df[f] = pd.to_numeric(
+                            rad[f].reset_index(drop=True), errors="coerce"
+                        ).to_numpy()
+            return df
+
+        _tr_rad_cols = set(getattr(getattr(data.train, "rad", None), "columns", []))
+        _nomo_clin_feat = list(clin_feat_combined) + (
+            [f for f in _nomo_rad_feats if f in _tr_rad_cols] if _nomo_pre else []
+        )
+        if do_nomo and (has_rs or _nomo_clin_feat):
+            print(
+                f"  Nomogram source: {_nomo_src}"
+                f"（{'分数' if _nomo_post else ''}"
+                f"{'+' if _nomo_post and _nomo_pre else ''}"
+                f"{'拟合前入选特征' if _nomo_pre else ''}）",
+                flush=True,
+            )
+            nomo = build_nomogram(
+                train_label=data.train.label,
+                radscore_train=None,
+                train_clin=_nomo_frame(data.train),
+                clin_feat=_nomo_clin_feat,
+                radscore_test=None,
+                test_clin=_nomo_frame(
+                    data.test if (_te_clin is not None and data.test is not None) else _te_clin
+                ),
+                test_label=_te_y,
+                score_train=(
+                    (comb_specs.get(_primary_comb) or (_tr_scores or None))
+                    if _nomo_post else None
+                ),
+                score_test=(_te_scores or None) if _nomo_post else None,
+            )
+
+        def _score_to_prob(score_tr, y_tr, score_te=None):
+            if score_tr is None:
+                return None, None
+            score_tr = np.asarray(score_tr, dtype=float)
+            y_tr = np.asarray(y_tr)
+            ok = np.isfinite(score_tr)
+            if ok.sum() < 5:
+                return None, None
+            X = sm.add_constant(score_tr[ok])
+            fit = sm.GLM(y_tr[ok], X, family=sm.families.Binomial()).fit()
+            p_tr = np.full(len(score_tr), np.nan)
+            p_tr[ok] = fit.predict(X)
+            p_te = None
+            if score_te is not None:
+                score_te = np.asarray(score_te, dtype=float)
+                ok2 = np.isfinite(score_te)
+                if ok2.sum() >= 1:
+                    X2 = sm.add_constant(score_te[ok2])
+                    p_te = np.full(len(score_te), np.nan)
+                    p_te[ok2] = fit.predict(X2)
+            return p_tr, p_te
+
+        # 临床分数口径：入选变量一律原始尺度 OLS（开关已取消）。
+        _clin_ols = None
+        if res_train["clin"].model is not None and len(train_clin_feat):
+            with run_status.guard("clinical_ols"):
+                _Xo = data.train.clin[train_clin_feat].apply(pd.to_numeric, errors="coerce")
+                _yo = np.asarray(data.train.label, dtype=float)
+                _oko = _Xo.notna().all(axis=1) & np.isfinite(_yo)
+                if int(_oko.sum()) >= len(train_clin_feat) + 2:
+                    _clin_ols = sm.OLS(
+                        _yo[_oko], sm.add_constant(_Xo.loc[_oko], has_constant="add")
+                    ).fit()
+                    print(
+                        f"  Clinical score: linear regression (OLS) on "
+                        f"{len(train_clin_feat)} features, raw scale — R²="
+                        f"{float(_clin_ols.rsquared):.3f}",
+                        flush=True,
+                    )
+                else:
+                    print(
+                        f"  ⚠ Clinical OLS skipped: {int(_oko.sum())} rows / "
+                        f"{len(train_clin_feat)} features",
+                        flush=True,
+                    )
+
+        def _apply_clin_model(clin_df):
+            if res_train["clin"].model is None or len(train_clin_feat) == 0:
+                return None
+            if _clin_ols is not None:
+                feats = [c for c in _clin_ols.params.index if c != "const"]
+                Xo = clin_df.reindex(columns=feats).apply(pd.to_numeric, errors="coerce")
+                return _clin_ols.predict(
+                    sm.add_constant(Xo, has_constant="add")
+                ).to_numpy()
+            X = sm.add_constant(
+                clin_df[train_clin_feat].apply(pd.to_numeric, errors="coerce")
+            )
+            for c in res_train["clin"].model.params.index:
+                if c not in X.columns and c != "const":
+                    X[c] = np.nan
+            cols = [c for c in res_train["clin"].model.params.index if c in X.columns]
+            return res_train["clin"].model.predict(X[cols], which="linear").to_numpy()
+
+        clin_score_tr = None
+        with run_status.guard("clinical_score_train"):
+            clin_score_tr = _apply_clin_model(data.train.clin)
+
+        def _expand_to_full(prob_short, df_ref, n_full):
+            if prob_short is None or df_ref is None:
+                return None
+            out = np.full(n_full, np.nan)
+            idx = df_ref.index.to_numpy()
+            out[idx] = np.asarray(prob_short, dtype=float)
+            return out
+
+        p_nomo_tr = None
+        if nomo is not None:
+            p_nomo_tr = _expand_to_full(nomo.train_prob, nomo.df_train, len(data.train.label))
+        p_comb_tr = None
+        if has_rs and p_nomo_tr is not None:
+            p_comb_tr = p_nomo_tr
+        if p_comb_tr is None:
+            p_comb_tr = p_comb_map.get(_primary_comb)
+        p_clin_tr, _ = _score_to_prob(clin_score_tr, data.train.label, None)
+        if not has_rs and p_nomo_tr is not None:
+            p_clin_tr = p_nomo_tr
+        p_rad_map = {}
+        for _sname, _svec in _tr_scores.items():
+            _p_one, _ = _score_to_prob(_svec, data.train.label, None)
+            if _p_one is not None:
+                p_rad_map[str(_sname)] = _p_one
+        p_rad_tr = p_rad_map.get("RadScore")
+        if p_rad_tr is None and len(p_rad_map) == 1:
+            # 单块分数名自定义（如 US）时，RadScore 令牌指向那一份。
+            p_rad_tr = next(iter(p_rad_map.values()))
+
+        def _apply_nomo(layer, rs):
+            if nomo is None or nomo.model is None:
+                return None
+            try:
+                df_v = _nomo_frame(layer)
+                if _nomo_post:
+                    if isinstance(rs, dict):
+                        for name, arr in rs.items():
+                            if arr is None:
+                                continue
+                            df_v[str(name)] = np.asarray(arr, dtype=float)
+                    elif rs is not None:
+                        df_v["RadScore"] = np.asarray(rs, dtype=float)
+                missing = [f for f in (nomo.features or []) if f not in df_v.columns]
+                if missing:
+                    return None
+                use = list(nomo.features or [])
+                Xm = sm.add_constant(df_v[use].apply(pd.to_numeric, errors="coerce"))
+                cols = [c for c in nomo.model.params.index if c in Xm.columns]
+                return nomo.model.predict(Xm[cols]).to_numpy()
+            except Exception as e:
+                print(f"  ⚠ Nomogram apply failed: {e}")
+                return None
+
+        def _val_scores(layer, rad_res_layer):
+            """验证层 Clinical / RadScore / Combined 概率（train 拟合）。"""
+            cs = None
+            with run_status.guard("val_clinical_score"):
+                cs = _apply_clin_model(layer.clin)
+            payload = _score_payload(rad_res_layer)
+            _, p_c_val = _score_to_prob(clin_score_tr, data.train.label, cs)
+            te_map = radiomics.score_map(rad_res_layer) if rad_res_layer is not None else {}
+            p_map = {}
+            for name, tr_vec in _tr_scores.items():
+                _, p_te = _score_to_prob(tr_vec, data.train.label, te_map.get(name))
+                if p_te is not None:
+                    p_map[str(name)] = p_te
+            if rad_res_layer is not None and p_map:
+                rad_res_layer.score_probs = p_map
+            _pm = (
+                payload if isinstance(payload, dict)
+                else ({"RadScore": payload} if payload is not None else {})
+            )
+            p_map.update(_combined_extra(layer, _pm))
+            if rad_res_layer is not None and p_map:
+                rad_res_layer.score_probs = p_map
+            p_r_val = p_map.get("RadScore")
+            p_nomo_val = _apply_nomo(layer, payload)
+            p_comb_val = p_nomo_val if has_rs else None
+            if not has_rs and p_nomo_val is not None:
+                p_c_val = p_nomo_val
+            return p_c_val, p_r_val, p_comb_val
+
+        def _refit_val_scores(layer, rad_res_layer):
+            """验证层：锁定 Train 特征，重估 CLN / RadScore / Combined（不重筛）。"""
+            if list(getattr(res_train["rad"], "groups", None) or []):
+                refit_res = radiomics.refit_locked_result(
+                    res_train["rad"], layer.rad, layer.label,
+                )
+                scores = radiomics.score_map(refit_res)
+                p_c = None
+                if train_clin_feat:
+                    p_c = refit_clinical_prob(layer.clin, layer.label, train_clin_feat)
+                    if p_c is None:
+                        print("  ⚠ Clinical refit failed — keep train formula")
+                        cs = None
+                        with run_status.guard("val_clinical_score"):
+                            cs = _apply_clin_model(layer.clin)
+                        _, p_c = _score_to_prob(clin_score_tr, data.train.label, cs)
+                p_comb = None
+                if has_rs and scores:
+                    p_comb = refit_combined_prob(
+                        layer.clin, layer.label, clin_feat_combined, scores,
+                    )
+                    if p_comb is None:
+                        print("  ⚠ Combined refit failed — keep train formula")
+                        p_comb = _apply_nomo(layer, scores)
+                elif not has_rs and nomo is not None:
+                    p_nomo_v = _apply_nomo(layer, None)
+                    if p_nomo_v is not None:
+                        p_c = p_nomo_v
+                p_map = {}
+                y_ref = np.asarray(layer.label)
+                for name, arr in scores.items():
+                    arr = np.asarray(arr, dtype=float)
+                    ok_r = np.isfinite(arr)
+                    if ok_r.sum() >= 5 and len(np.unique(y_ref[ok_r])) >= 2:
+                        Xr = sm.add_constant(arr[ok_r])
+                        fit_r = sm.GLM(
+                            y_ref[ok_r], Xr, family=sm.families.Binomial()
+                        ).fit()
+                        p_one = np.full(len(arr), np.nan)
+                        p_one[ok_r] = fit_r.predict(Xr)
+                        p_map[str(name)] = p_one
+                if rad_res_layer is not None and p_map:
+                    rad_res_layer.score_probs = p_map
+                p_map.update(_combined_extra(layer, scores or {}))
+                if rad_res_layer is not None and p_map:
+                    rad_res_layer.score_probs = p_map
+                return p_c, p_map.get("RadScore"), p_comb, scores or None
+            rs = _validation_radscore(layer, rad_res_layer, res_train)
+            p_c = None
+            if train_clin_feat:
+                p_c = refit_clinical_prob(layer.clin, layer.label, train_clin_feat)
+                if p_c is None:
+                    print("  ⚠ Clinical refit failed — keep train formula")
+                    cs = None
+                    with run_status.guard("val_clinical_score"):
+                        cs = _apply_clin_model(layer.clin)
+                    _, p_c = _score_to_prob(clin_score_tr, data.train.label, cs)
+            p_comb = None
+            if has_rs and rs is not None:
+                p_comb = refit_combined_prob(
+                    layer.clin, layer.label, clin_feat_combined, rs,
+                )
+                if p_comb is None:
+                    print("  ⚠ Combined refit failed — keep train formula")
+                    p_comb = _apply_nomo(layer, rs)
+            elif not has_rs and nomo is not None:
+                p_nomo_v = _apply_nomo(layer, None)
+                if p_nomo_v is not None:
+                    p_c = p_nomo_v
+            p_r = None
+            if rs is not None:
+                rs_arr = np.asarray(rs, dtype=float)
+                ok_r = np.isfinite(rs_arr)
+                if ok_r.sum() >= 5 and len(np.unique(layer.label[ok_r])) >= 2:
+                    Xr = sm.add_constant(rs_arr[ok_r])
+                    fit_r = sm.GLM(
+                        layer.label[ok_r], Xr, family=sm.families.Binomial()
+                    ).fit()
+                    p_r = np.full(len(rs_arr), np.nan)
+                    p_r[ok_r] = fit_r.predict(Xr)
+            extra = _combined_extra(layer, {"RadScore": rs} if rs is not None else {})
+            if rad_res_layer is not None and extra:
+                merged = dict(getattr(rad_res_layer, "score_probs", None) or {})
+                merged.update(extra)
+                rad_res_layer.score_probs = merged
+            return p_c, p_r, p_comb, rs
+
+        # train：合并 ROC（入选特征 + 可选分数曲线 + Combined）/ 校准 / DCA
+        ml_tr = merged_roc(
+            data.train, _score_payload(res_train["rad"]), p_clin=p_clin_tr, p_comb=p_comb_tr,
+            rad_res=res_train["rad"],
+        )
+        for _cname, _p in p_comb_map.items():
+            if _cname != _primary_comb and _p is not None:
+                ml_tr[_cname] = np.asarray(_p, dtype=float)
+        if ml_tr:
+            plot_roc(ml_tr, data.train.label, dataset_label="train", val_mode=val_mode)
+            _maybe_td_rocs("train", ml_tr, data.train)
+        def _add_reader_to_dca(ml_dca: Dict, clin_df: pd.DataFrame) -> Dict:
+            """按 DCA_CURVES 收曲线；未列出的临床列也可从 clin 补。"""
+            wanted = [str(x).strip() for x in (getattr(cfg, "DCA_CURVES", None) or []) if str(x).strip()]
+            if not wanted:
+                wanted = ["Clinical", "RadScore", "Combined"]
+            extras = []
+            reader = getattr(cfg, "READER_COMPARE_COL", None)
+            if reader:
+                extras.append(reader)
+            for c in list(getattr(cfg, "FORCE_CLIN_FOR_ROC", []) or []):
+                if c and c not in extras:
+                    extras.append(c)
+            for c in extras:
+                if c in clin_df.columns and c not in ml_dca:
+                    ml_dca[c] = pd.to_numeric(clin_df[c], errors="coerce").to_numpy()
+            lut = {str(k).strip().lower(): k for k in ml_dca}
+            clin_lut = {str(c).strip().lower(): c for c in clin_df.columns}
+            picked: Dict = {}
+            for w in wanted:
+                wk = w.lower()
+                if wk in lut:
+                    picked[lut[wk]] = ml_dca[lut[wk]]
+                    continue
+                if wk in clin_lut:
+                    col = clin_lut[wk]
+                    picked[col] = pd.to_numeric(clin_df[col], errors="coerce").to_numpy()
+            want_rad = any(
+                str(w).strip().lower().replace(" ", "").replace("_", "") == "radscore"
+                for w in wanted
+            )
+            if want_rad:
+                skip = {"RadScore", "Clinical", "Combined"}
+                for k, v in list(ml_dca.items()):
+                    ks = str(k)
+                    if ks in skip or ks.startswith(("RadScore_", "Clinical_", "Combined_")):
+                        continue
+                    picked.setdefault(k, v)
+            return picked
+
+        # DCA：模型级概率 + Reader 对照（若有）
+        ml_tr_dca = {}
+        if p_clin_tr is not None:
+            ml_tr_dca["Clinical"] = p_clin_tr
+        for _sname, _p in p_rad_map.items():
+            ml_tr_dca[_sname] = _p
+        for _cname, _p in p_comb_map.items():
+            if _p is not None:
+                ml_tr_dca[_cname] = _p
+        if p_comb_tr is not None:
+            ml_tr_dca[_primary_comb] = p_comb_tr
+        ml_tr_dca = _add_reader_to_dca(ml_tr_dca, data.train.clin)
+        cal_prob = p_comb_tr if has_rs else p_clin_tr
+        cal_name = "Combined" if has_rs and p_comb_tr is not None else "Clinical"
+        if getattr(cfg, "DO_CALIBRATION", False) and cal_prob is not None:
+            plot_calibration(cal_prob, data.train.label,
+                             model_name=cal_name, dataset_label="train",
+                             recalibrate=False)
+        if getattr(cfg, "DO_DCA", False) and ml_tr_dca:
+            ok = np.ones(len(data.train.label), dtype=bool)
+            for v in ml_tr_dca.values():
+                ok &= np.isfinite(np.asarray(v, dtype=float))
+            if ok.sum() >= 10:
+                plot_dca({k: np.asarray(v)[ok] for k, v in ml_tr_dca.items()},
+                         data.train.label[ok], dataset_label="train")
+
+        # 内部 test：应用 train 模型 + 合并 ROC（外验另走锁死评估节）
+        val_jobs = []
+        val_probs: Dict[str, tuple] = {}
+        if res_test is not None and len(data.test.label) > 0:
+            val_jobs.append(("test", data.test, res_test["rad"]))
+
+        for ds_label, layer, rad_layer in val_jobs:
+            print(f"  Validation [{ds_label}]  VAL_MODE={val_mode}")
+            if val_mode == "refit":
+                p_c, p_r, p_comb, rs = _refit_val_scores(layer, rad_layer)
+            else:
+                p_c, p_r, p_comb = _val_scores(layer, rad_layer)
+                rs = _score_payload(rad_layer)
+            val_probs[ds_label] = (p_c, p_r, p_comb, layer)
+            ml = merged_roc(layer, rs, p_clin=p_c, p_comb=p_comb, rad_res=rad_layer)
+            if ml:
+                plot_roc(ml, layer.label, dataset_label=ds_label, val_mode=val_mode)
+                _maybe_td_rocs(ds_label, ml, layer)
+            ml_dca = {}
+            if p_c is not None:
+                ml_dca["Clinical"] = p_c
+            pmap = getattr(rad_layer, "score_probs", None) or {}
+            if pmap:
+                ml_dca.update(pmap)
+            elif p_r is not None:
+                ml_dca["RadScore"] = p_r
+            if p_comb is not None:
+                ml_dca["Combined"] = p_comb
+            ml_dca = _add_reader_to_dca(ml_dca, layer.clin)
+            if getattr(cfg, "DO_CALIBRATION", False) and p_comb is not None:
+                plot_calibration(
+                    p_comb, layer.label,
+                    model_name="Combined", dataset_label=ds_label,
+                    recalibrate=(val_mode == "apply_formula"),
+                )
+            if getattr(cfg, "DO_DCA", False) and ml_dca:
+                ok = np.ones(len(layer.label), dtype=bool)
+                for v in ml_dca.values():
+                    ok &= np.isfinite(np.asarray(v, dtype=float))
+                if ok.sum() >= 10:
+                    plot_dca({k: np.asarray(v)[ok] for k, v in ml_dca.items()},
+                             layer.label[ok], dataset_label=ds_label)
+
+        if _subgroup_eval_mode():
+            try:
+                subgroup_results = _run_subgroup_eval(
+                    data=data,
+                    res_test=res_test,
+                    apply_radscore=apply_train_rad,
+                    score_layer=_val_scores,
+                    merged_roc=merged_roc,
+                    add_dca=_add_reader_to_dca,
+                    val_mode=_subgroup_val_mode(),
+                    refit_layer=_refit_val_scores,
+                )
+            except Exception as e:
+                run_status.warn("subgroup", e)
+        if external_layers:
+            try:
+                external_results = _run_external_eval(
+                    layers=external_layers,
+                    apply_radscore=apply_train_rad,
+                    score_layer=_val_scores,
+                    merged_roc=merged_roc,
+                    add_dca=_add_reader_to_dca,
+                    val_mode=_external_val_mode(),
+                    refit_layer=_refit_val_scores,
+                )
+            except Exception as e:
+                run_status.warn("external", e)
+
+        nri_blocks: List[dict] = []
+        if getattr(cfg, "DO_NRI", False):
+            gmap = group_label_map(data.train)
+            old_spec = getattr(cfg, "NRI_MODEL_OLD", ["clinical"])
+            new_spec = getattr(cfg, "NRI_MODEL_NEW", ["combined"])
+            cutoff = getattr(cfg, "NRI_CUTOFF", [0.0, 0.3, 0.7, 1.0])
+            arms = nri_old_arms(old_spec, score_names=list(_tr_scores))
+            try:
+                test_pack = val_probs.get("test")
+                use_test = (
+                    test_pack is not None
+                    and test_pack[3] is not None
+                    and len(test_pack[3].label) >= 10
+                )
+                if use_test:
+                    p_c_n, p_r_n, p_comb_n, nri_layer = test_pack
+                    y_nri = nri_layer.label
+                    layer_name = "test"
+                    apparent = False
+                    gmap = group_label_map(nri_layer)
+                else:
+                    p_c_n, p_r_n, p_comb_n = p_clin_tr, p_rad_tr, p_comb_tr
+                    y_nri = data.train.label
+                    layer_name = "train"
+                    apparent = True
+                    gmap = group_label_map(data.train)
+            except Exception as e:
+                run_status.warn("NRI", e)
+                use_test = False
+                arms = []
+            reader = getattr(cfg, "READER_COMPARE_COL", None)
+            # 组学分数在评估层的概率与分数向量：NRI/IDI 旧模型可写成分数名或其展示名。
+            score_probs = (
+                dict(getattr(res_test["rad"], "score_probs", None) or {})
+                if use_test else dict(p_rad_map)
+            )
+            _score_vecs = _score_payload(res_test["rad"] if use_test else res_train["rad"])
+            score_vecs = (
+                _score_vecs if isinstance(_score_vecs, dict)
+                else ({"RadScore": _score_vecs} if _score_vecs is not None else {})
+            )
+            for i, arm in enumerate(arms):
+                label = arm[0] if len(arm) == 1 else ", ".join(arm)
+                slug = _nri_slug(label)
+                try:
+                    print(
+                        f"  NRI/IDI layer={layer_name} apparent={apparent}  "
+                        f"old={arm} new={new_spec}"
+                        + (f"  reader={reader}" if reader else "")
+                    )
+                    p_old = _spec_to_prob(
+                        arm, p_c_n, p_r_n, p_comb_n, score_probs=score_probs,
+                    )
+                    p_new = _spec_to_prob(
+                        new_spec, p_c_n, p_r_n, p_comb_n, score_probs=score_probs,
+                    )
+                    if p_old is not None and p_new is not None:
+                        nri_one = nri_from_probs(
+                            p_old, p_new, y_nri, cutoff=cutoff, seed=cfg.SEED,
+                            apparent=apparent, layer=layer_name,
+                        )
+                    else:
+                        frame_clin = nri_layer.clin if use_test else data.train.clin
+                        frame_rad = (
+                            res_test["rad"].radscore if use_test else res_train["rad"].radscore
+                        )
+                        x1 = resolve_model_frame(
+                            arm, frame_clin, train_clin_feat,
+                            frame_rad, side_name="NRI_OLD",
+                            score_payload=score_vecs,
+                        )
+                        x2 = resolve_model_frame(
+                            new_spec, frame_clin, train_clin_feat,
+                            frame_rad, side_name="NRI_NEW",
+                            score_payload=score_vecs,
+                        )
+                        nri_one = nri(
+                            x1, x2, y_nri, cutoff=cutoff, seed=cfg.SEED,
+                            apparent=True, layer=layer_name + "+refit",
+                        )
+                    print(
+                        f"  NRI [{label}] total = {nri_one['NRI_total']:.4f}  "
+                        f"(n={nri_one.get('n_used')}  bins={nri_one.get('n_risk_bins')}  "
+                        f"cutoff={nri_one.get('cutoff')})"
+                    )
+                    chord_label = layer_name if i == 0 else f"{layer_name}_{slug}"
+                    counts = nri_one.get("chord_counts")
+                    n0, n1 = gmap.get(0, "Negative"), gmap.get(1, "Positive")
+                    chord_file = ""
+                    if counts and sum(counts) > 0:
+                        chord_a, chord_b, chord_c, chord_d = chord_sector_labels(n0, n1)
+                        cir_plot(
+                            counts,
+                            a=chord_a,
+                            b=chord_b,
+                            c=chord_c,
+                            d=chord_d,
+                            title_0=f"Reclassification ({n0})",
+                            title_1=f"Reclassification ({n1})",
+                            dataset_label=chord_label,
+                        )
+                        chord_file = f"chord_{chord_label}.png"
+                    nri_one["group_labels"] = gmap
+                    idi_one = None
+                    idi_file = ""
+                    try:
+                        if nri_one.get("p_old") is None:
+                            raise RuntimeError("IDI skipped: no locked NRI probabilities")
+                        idi_one = idi_from_probs(
+                            nri_one["p_old"], nri_one["p_new"], nri_one["y"],
+                            seed=cfg.SEED,
+                            apparent=bool(nri_one.get("apparent")),
+                            layer=str(nri_one.get("layer") or ""),
+                        )
+                        print(
+                            f"  IDI [{label}] ({idi_one.get('layer')} N={idi_one.get('n_used')}) "
+                            f"= {idi_one['IDI']:.4f}  "
+                            f"(95% CI {idi_one['IDI_CI_low']:.4f}–{idi_one['IDI_CI_high']:.4f})"
+                        )
+                        idi_one["group_labels"] = gmap
+                        idi_stem = "idi" if i == 0 else f"idi_{slug}"
+                        plot_idi(
+                            idi_one,
+                            dataset_label=str(nri_one.get("layer") or layer_name),
+                            group_labels=gmap,
+                            file_stem=idi_stem,
+                        )
+                        idi_file = f"{idi_stem}.png"
+                    except Exception as e:
+                        run_status.warn(f"IDI {label}", e)
+                    nri_blocks.append({
+                        "nri": nri_one,
+                        "idi": idi_one,
+                        "old_label": label,
+                        "chord_file": chord_file,
+                        "idi_file": idi_file,
+                    })
+                except Exception as e:
+                    run_status.warn(f"NRI {label}", e)
+
+        nri_result = nri_blocks[0]["nri"] if nri_blocks else None
+        idi_result = nri_blocks[0]["idi"] if nri_blocks else None
+        combined_info = {
+            "nomo": nomo,
+            "nri": nri_result,
+            "idi": idi_result,
+            "nri_blocks": nri_blocks,
+            "group_labels": group_label_map(data.train),
+            "clin_feat_combined": clin_feat_combined,
+            "p_clin_tr": p_clin_tr,
+            "p_rad_tr": p_rad_tr,
+            "clin_score_all": None,
+            "comb_score_all": None,
+            "val_mode": val_mode,
+        }
+
+        # Clinical / Combined 分数 → 全队列（用于 E/F Correlation）
+        with run_status.guard("clinical_score_all"):
+            if res_train["clin"].model is not None and len(train_clin_feat) > 0:
+                Xa = sm.add_constant(
+                    data.all.clin[train_clin_feat].apply(pd.to_numeric, errors="coerce")
+                )
+                cols = [c for c in res_train["clin"].model.params.index if c in Xa.columns]
+                combined_info["clin_score_all"] = (
+                    res_train["clin"].model.predict(Xa[cols], which="linear").to_numpy()
+                )
+        with run_status.guard("combined_score_all"):
+            if nomo is not None and nomo.model is not None:
+                feats = list(nomo.features)
+                Xc = _nomo_frame(data.all)
+                smap_all = radiomics.score_map(res_all["rad"])
+                for f in feats:
+                    if f in smap_all:
+                        Xc[f] = np.asarray(smap_all[f], dtype=float)
+                use = [f for f in feats if f in Xc.columns]
+                Xm = sm.add_constant(Xc[use].apply(pd.to_numeric, errors="coerce"))
+                cols = [c for c in nomo.model.params.index if c in Xm.columns]
+                combined_info["comb_score_all"] = (
+                    nomo.model.predict(Xm[cols], which="linear").to_numpy()
+                )
+
+    else:
+        # 无联合模型：入选特征 + 可选分数曲线
+        ml_tr = merged_roc(data.train, _score_payload(res_train["rad"]),
+                                   rad_res=res_train["rad"])
+        if ml_tr:
+            plot_roc(ml_tr, data.train.label, dataset_label="train", val_mode=val_mode)
+            _maybe_td_rocs("train", ml_tr, data.train)
+        val_jobs_nc = []
+        if res_test is not None and len(data.test.label) > 0:
+            val_jobs_nc.append(("test", data.test, res_test["rad"]))
+        for ds_label, layer, rad_layer in val_jobs_nc:
+            rs = _score_payload(rad_layer)
+            if val_mode == "refit":
+                rs = _validation_radscore(layer, rad_layer, res_train)
+            ml_e = merged_roc(layer, rs, rad_res=rad_layer)
+            if ml_e:
+                plot_roc(ml_e, layer.label, dataset_label=ds_label, val_mode=val_mode)
+                _maybe_td_rocs(ds_label, ml_e, layer)
+
+        def _score_nc(layer, rad_res):
+            return None, None, None
+
+        def _refit_nc(layer, rad_res):
+            return None, None, None, _validation_radscore(layer, rad_res, res_train)
+
+        if _subgroup_eval_mode():
+            with run_status.guard("subgroup"):
+                subgroup_results = _run_subgroup_eval(
+                    data=data,
+                    res_test=res_test,
+                    apply_radscore=apply_train_rad,
+                    score_layer=_score_nc,
+                    merged_roc=merged_roc,
+                    add_dca=None,
+                    val_mode=_subgroup_val_mode(),
+                    refit_layer=_refit_nc,
+                )
+        if external_layers:
+            with run_status.guard("external"):
+                external_results = _run_external_eval(
+                    layers=external_layers,
+                    apply_radscore=apply_train_rad,
+                    score_layer=_score_nc,
+                    merged_roc=merged_roc,
+                    add_dca=None,
+                    val_mode=_external_val_mode(),
+                    refit_layer=_refit_nc,
+                )
+    ctx.combined_info = combined_info
+    ctx.subgroup_results = subgroup_results
+    ctx.external_results = external_results
