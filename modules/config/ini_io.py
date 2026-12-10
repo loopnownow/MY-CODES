@@ -13,7 +13,7 @@ import types
 from pathlib import Path
 from typing import Any
 
-from modules.console.paths import DEFAULT_GROK_ROOT
+from modules.config.paths import DEFAULT_GROK_ROOT
 
 TUPLE_LIST_KEYS = {"DAG_EDGES", "DAG_MEDIATION_HIGHLIGHT"}
 SKIP_KEYS = {

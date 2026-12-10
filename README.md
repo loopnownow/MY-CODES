@@ -1,7 +1,7 @@
 # MY-CODES（可运行代码主库 / 02 席位脚本半）
 
 2026-10-23 提升为**独立主库**；**2026-11-01 由 `stats-analysis` 更名为 `MY-CODES`**（GitHub 旧 URL 保留
-redirect）。技能 fine-id `stats-analysis` 与别名 `{code_stats}` / `STATS_ROOT` **不随仓名改**，两者已解耦。
+redirect）。技能 fine-id `stats-analysis` 与别名 `{CODES}` / `STATS_ROOT` **不随仓名改**，两者已解耦。
 
 ## 三仓分工（2026-10-27 站立）
 
@@ -12,7 +12,7 @@ redirect）。技能 fine-id `stats-analysis` 与别名 `{code_stats}` / `STATS_
 | **MY-CODES**（本仓） | 可运行代码：`modules/` 算法库 + `model-validation/` CLI + `tools/` | 任何 skill 正文、患者数据、课题配置 |
 
 `MY-CODES` 是 **02_data-processing 席位的脚本半**：`MY-SKILLS/02_data-processing/` 说「怎么做、按什么规则」，
-本仓是它真正跑的那部分。技能正文引用本仓的路径别名（`{code_stats}` / `{code_modules}` / `{code_model_validation}`），
+本仓是它真正跑的那部分。技能正文引用本仓的路径别名（`{CODES}` / `{code_modules}` / `{code_model_validation}`），
 不 vendor 任何 `.py`。反方向同样成立：本仓不写 skill 规则，规则改动进 MY-SKILLS。
 
 ## 远端
@@ -85,6 +85,6 @@ PYTHONDONTWRITEBYTECODE=1 python -B -m pytest -q -p no:cacheprovider
 - 本仓只放代码与测试，**不放**患者数据、`ref/settings.ini`、项目稿。
 - `__pycache__` / `*.pyc` / `*.egg-info` 由 `.gitignore` 挡住，不要提交。
 - 公网仓：示例课题名用 `demo_study`；路径用相对路径或 `GROK_ROOT` / `STATS_ROOT` / `PROJECT_ROOT` / `RAD_MODULES`。
-- **Public-path policy (C1)**：README、代码注释、测试夹具优先写 env / 相对路径 / 示例名；不要把本机绝对盘符（如 lab drive under `MyProjects`，旧名 `0Grok`）散落到公开路径。唯一文档化的 lab 例外是 `modules.console.paths.DEFAULT_GROK_ROOT`（`GROK_ROOT` 未设时的冻结回退）。Lab 拓扑与 `{code_stats}` / `{code_modules}` 仍以 MY-SKILLS `lab-paths.yaml` 为 SSOT，本仓不另起一套。
+- **Public-path policy (C1)**：README、代码注释、测试夹具优先写 env / 相对路径 / 示例名；不要把本机绝对盘符（如 lab drive under `MyProjects`，旧名 `0Grok`）散落到公开路径。唯一文档化的 lab 例外是 `modules.config.paths.DEFAULT_GROK_ROOT`（`GROK_ROOT` 未设时的冻结回退；`modules.console.paths` 只做 re-export）。Lab 拓扑与 `{CODES}` / `{code_modules}` 以 `{RULES}\paths.yaml` 为 SSOT，本仓不另起一套。
   - 算法库默认值**不在模板里写死**：`modules/console/project.html` 只留 `__MODULES_DEFAULT__` 占位，`serve` 时由 `http_impl.py` 注入 `json.dumps(str(MODULES_ROOT))`（同一范式已在用的 `__CONSOLE_TOKEN__`）；因此换机器不用改文件。`console.override.example.json` 同样只放空模板。
   - 守卫：`modules/tests/test_public_path_policy.py` 的 `LAB_ABS` **同时**盖住单反斜杠与转义成两个反斜杠两种写法（旧版只认单反斜杠，JSON/JS 里转义过的路径因此一直漏网），并起服务实测 `/project.html` 已被注入。除 `ALLOW_FILES`（`paths.py` 的 lab 回退）外，另有 `LOCAL_STATE_FILES` 例外：`console.override.json` / `console.port.json` / `console.projects.json` 是 console 运行时自己写的**本机会话态**，已被 `.gitignore` 忽略，不属于仓库内容。

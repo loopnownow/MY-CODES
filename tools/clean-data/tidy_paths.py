@@ -5,7 +5,7 @@
 
 目录约定（见 `<GROK_ROOT>\\drafting\\lxj_AN\\ref\\AGENTS.md`）::
 
-    脚本   → tools\\clean-data\\                       本包（{code_stats}）
+    脚本   → tools\\clean-data\\                       本包（{CODES}）
     数据   → <GROK_ROOT>\\<阶段>\\<子工程>\\            如 <GROK_ROOT>\\drafting\\lxj_AN
     临时   → <GROK_ROOT> 之外的 {DEL} 根              临时/备份共用根，只搬不删（DEL_ROOT 可覆盖；活 runtime 见 DB_RUNTIME）
 
