@@ -143,10 +143,10 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "ROC_MV_P_THRESHOLD": 0.05,
     "FORCE_CLIN_FOR_ROC": [],
     "ROC_PLOT_EXCLUDE": [],
-    # ROC 图：画线性拟合前的入选特征（临床 + 组学各一条）；分数曲线另由下一条控制。
-    "ROC_PLOT_FEATURES": True,
-    # ROC 图：画分数曲线（Clinical / RadScore / 各块分数）。默认不画。
-    "ROC_PLOT_SCORE_CURVES": False,
+    # ROC 图：画线性拟合前的入选特征（临床 + 组学各一条）；分数曲线另由下一条控制。默认不画。
+    "ROC_PLOT_FEATURES": False,
+    # ROC 图：画分数曲线（Clinical / RadScore / 各块分数）。默认画（正式 ROC 口径）。
+    "ROC_PLOT_SCORE_CURVES": True,
     "DO_DCA": True,
     "DCA_CURVES": ["Clinical", "RadScore", "Combined"],
     "DO_NRI": False,

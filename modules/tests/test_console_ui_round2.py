@@ -148,8 +148,8 @@ def test_six_new_keys_reach_schema_defaults_and_ini():
         assert DEFAULT_SETTINGS[key] == ""
     assert DEFAULT_SETTINGS["CLIN_SCORE_LINEAR"] is True
     assert DEFAULT_SETTINGS["NOMOGRAM_SOURCE"] == "post"
-    assert DEFAULT_SETTINGS["ROC_PLOT_FEATURES"] is True
-    assert DEFAULT_SETTINGS["ROC_PLOT_SCORE_CURVES"] is False
+    assert DEFAULT_SETTINGS["ROC_PLOT_FEATURES"] is False
+    assert DEFAULT_SETTINGS["ROC_PLOT_SCORE_CURVES"] is True
 
 
 def test_flowchart_audits_only_the_numbers_it_is_given():

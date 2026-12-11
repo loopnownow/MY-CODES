@@ -9,7 +9,7 @@ from __future__ import annotations
 import warnings
 from pathlib import Path
 
-__version__ = "4.3.4"
+__version__ = "4.3.5"
 
 _HERE = Path(__file__).resolve().parent
 

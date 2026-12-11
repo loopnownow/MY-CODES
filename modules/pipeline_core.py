@@ -447,10 +447,10 @@ def run_analysis(dat: data_io.DataLayer, label_str: str,
                 ml[str(_sname)] = _svec
         else:
             ml = build_models(dat.clin, rad_res.radscore, clin_features=clin_for_roc)
-        if bool(getattr(cfg, "ROC_PLOT_FEATURES", True)):
+        if bool(getattr(cfg, "ROC_PLOT_FEATURES", False)):
             for _fname, _fvec in _prefit_feature_vectors(dat, rad_res).items():
                 ml.setdefault(_fname, _fvec)
-        if not bool(getattr(cfg, "ROC_PLOT_SCORE_CURVES", False)):
+        if not bool(getattr(cfg, "ROC_PLOT_SCORE_CURVES", True)):
             ml = {k: v for k, v in ml.items()
                   if not _roc_model_name_is_score(str(k), list(payload_scores))}
         if len(ml) > 0:
@@ -570,8 +570,8 @@ def _merged_roc_models(layer: data_io.DataLayer, radscore, roc_clin_feats,
                        p_clin=None, p_comb=None, rad_res=None):
     """入选特征（线性拟合前）+ 可选分数曲线 + 可选 Clinical/Combined → 一张 ROC。
 
-    ROC_PLOT_FEATURES（默认开）把入选的临床 / 组学特征各画一条；
-    ROC_PLOT_SCORE_CURVES（默认关）才画 Clinical / RadScore / 各块分数曲线。
+    ROC_PLOT_FEATURES（默认关）把入选的临床 / 组学特征各画一条；
+    ROC_PLOT_SCORE_CURVES（默认开）画 Clinical / RadScore / 各块分数曲线。
     ``roc_clin_feats`` 显式传参（原为 run_pipeline 内闭包捕获）。
     """
     if isinstance(radscore, dict):
@@ -586,14 +586,14 @@ def _merged_roc_models(layer: data_io.DataLayer, radscore, roc_clin_feats,
         ml["Clinical"] = np.asarray(p_clin, dtype=float)
     if p_comb is not None:
         ml["Combined"] = np.asarray(p_comb, dtype=float)
-    if rad_res is not None and bool(getattr(cfg, "ROC_PLOT_FEATURES", True)):
+    if rad_res is not None and bool(getattr(cfg, "ROC_PLOT_FEATURES", False)):
         for name, vec in _prefit_feature_vectors(layer, rad_res).items():
             ml.setdefault(name, vec)
     for name, vec in _vectors_for_roc_names(
         layer, getattr(cfg, "FORCE_CLIN_FOR_ROC", []) or [],
     ).items():
         ml.setdefault(name, vec)
-    if not bool(getattr(cfg, "ROC_PLOT_SCORE_CURVES", False)):
+    if not bool(getattr(cfg, "ROC_PLOT_SCORE_CURVES", True)):
         score_names = list(radscore) if isinstance(radscore, dict) else (
             ["RadScore"] if radscore is not None else []
         )
