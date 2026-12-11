@@ -30,14 +30,14 @@ _ENTRIES: tuple[MatlabEntry, ...] = (
         ("run_preprocess",),
         "legacy single-subject skeleton; hard-coded root, TR and slice count",
         "parked",
-        ("modules.imaging.plan:build_plan", "modules.imaging.config:ImagingConfig", "modules.imaging.tr:resolve_tr"),
+        ("modules.fmri.plan:build_plan", "modules.fmri.config:ImagingConfig", "modules.fmri.tr:resolve_tr"),
     ),
     MatlabEntry(
         "fmri/parallel_preprocess.m",
         ("parallel_preprocess",),
         "legacy parallel skeleton; same hard-coded root and parameters",
         "parked",
-        ("modules.imaging.plan:build_plan", "modules.imaging.config:ImagingConfig"),
+        ("modules.fmri.plan:build_plan", "modules.fmri.config:ImagingConfig"),
     ),
     MatlabEntry(
         "t1vbm/run_all.m",
@@ -62,7 +62,7 @@ _ENTRIES: tuple[MatlabEntry, ...] = (
         ("t1vbm_config",),
         "T1-VBM defaults (8 mm smoothing, p<0.001 / FWE 0.05, k>=10)",
         "parked",
-        ("modules.imaging.defaults", "modules.imaging.config:GroupStatsConfig"),
+        ("modules.fmri.defaults", "modules.fmri.config:GroupStatsConfig"),
     ),
     MatlabEntry(
         "t1vbm/t1vbm_env.m",
@@ -104,7 +104,7 @@ _ENTRIES: tuple[MatlabEntry, ...] = (
         ("t1vbm_qc_report",),
         "sample-level QC report",
         "parked",
-        ("modules.imaging.report:write_report",),
+        ("modules.fmri.report:write_report",),
     ),
     MatlabEntry(
         "t1vbm/t1vbm_step1_unzip.m",
@@ -137,14 +137,14 @@ _ENTRIES: tuple[MatlabEntry, ...] = (
         ("t1vbm_step3_stats", "designQC", "mkFD", "covariatesFromConfig", "centerIf", "rejectBadCov", "pickCov", "conJob"),
         "SPM second-level two-sample t test, design QC and contrasts",
         "parked",
-        ("modules.imaging.inference:two_sample_table", "modules.imaging.inference:apply_fdr"),
+        ("modules.fmri.inference:two_sample_table", "modules.fmri.inference:apply_fdr"),
     ),
     MatlabEntry(
         "t1vbm/t1vbm_step4_report.m",
         ("t1vbm_step4_report", "extractClusters", "writeClusterTable", "rowsToTable"),
         "cluster tables and report assembly",
         "parked",
-        ("modules.imaging.report:render_table_report",),
+        ("modules.fmri.report:render_table_report",),
     ),
     MatlabEntry(
         "t1vbm/t1vbm_table.m",

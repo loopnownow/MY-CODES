@@ -4,7 +4,7 @@ The orchestration no longer treats MATLAB as the execution engine.  These
 functions implement the steps that have a faithful, testable Python
 implementation with nibabel/numpy/scipy; ANTsPy handles T1 segmentation,
 BOLD-to-T1 coregistration and T1-to-MNI normalization in
-:mod:`modules.imaging.ants_backend`.
+:mod:`modules.fmri.ants_backend`.
 
 The functions here are deliberately small and side-effect free.  They take
 arrays and return arrays so the entry point can decide what to write and the

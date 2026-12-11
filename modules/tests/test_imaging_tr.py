@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from modules.imaging.tr import (
+from modules.fmri.tr import (
     TrConflictError,
     TrUnavailableError,
     read_tr_from_dicom,

@@ -21,9 +21,9 @@ from _bootstrap import ensure_repo_root  # noqa: E402
 
 ensure_repo_root()
 
-from modules.imaging import metrics, seeds, smoothing  # noqa: E402
-from modules.imaging.config import ConfigError, load_config  # noqa: E402
-from modules.imaging.report import render_qc_report, write_report  # noqa: E402
+from modules.fmri import metrics, seeds, smoothing  # noqa: E402
+from modules.fmri.config import ConfigError, load_config  # noqa: E402
+from modules.fmri.report import render_qc_report, write_report  # noqa: E402
 
 FILTERED_METRICS = {"reho", "vmhc", "dc", "seed_fc", "roi_fc"}
 MAP_METRICS = ("alff", "falff", "reho", "vmhc", "dc")

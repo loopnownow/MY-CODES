@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import numpy as np
 
-from modules.imaging.config import Seed
-from modules.imaging.seeds import (
+from modules.fmri.config import Seed
+from modules.fmri.seeds import (
     default_seeds,
     roi_fc_matrix,
     seed_indices,

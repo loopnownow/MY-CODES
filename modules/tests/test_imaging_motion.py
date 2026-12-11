@@ -5,8 +5,8 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from modules.imaging.config import MotionConfig
-from modules.imaging.motion import (
+from modules.fmri.config import MotionConfig
+from modules.fmri.motion import (
     decision_from_config,
     exclusion_decision,
     jenkinson_fd,

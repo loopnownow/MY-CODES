@@ -5,8 +5,8 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from modules.imaging.motion import motion_summary
-from modules.imaging.preprocess import (
+from modules.fmri.motion import motion_summary
+from modules.fmri.preprocess import (
     PreprocessError,
     bandpass_filter,
     build_regressors,
@@ -15,7 +15,7 @@ from modules.imaging.preprocess import (
     realign_rigid,
     slice_timing_correct,
 )
-from modules.imaging.slice_timing import scheme_order
+from modules.fmri.slice_timing import scheme_order
 
 
 def test_discard_initial_volumes_keeps_the_tail() -> None:

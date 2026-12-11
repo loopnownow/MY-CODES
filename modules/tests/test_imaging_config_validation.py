@@ -6,7 +6,7 @@ import copy
 
 import pytest
 
-from modules.imaging.config import ConfigError, ImagingConfig
+from modules.fmri.config import ConfigError, ImagingConfig
 
 
 def _base() -> dict:
