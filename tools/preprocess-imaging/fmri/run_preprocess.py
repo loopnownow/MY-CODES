@@ -22,9 +22,9 @@ from _bootstrap import ensure_repo_root  # noqa: E402
 
 ensure_repo_root()
 
-from modules.imaging.config import ConfigError, dump_config, load_config  # noqa: E402
-from modules.imaging.plan import build_plan  # noqa: E402
-from modules.imaging.tr import TrError, resolve_tr  # noqa: E402
+from modules.fmri.config import ConfigError, dump_config, load_config  # noqa: E402
+from modules.fmri.plan import build_plan  # noqa: E402
+from modules.fmri.tr import TrError, resolve_tr  # noqa: E402
 
 
 def _resolve(config, args):
@@ -73,9 +73,9 @@ def _print_plan(config, plan) -> None:
 
 
 def _execute(config, args) -> int:
-    from modules.imaging.ants_backend import AntsUnavailable
-    from modules.imaging.preprocess import PreprocessError
-    from modules.imaging.runner import run_python_pipeline
+    from modules.fmri.ants_backend import AntsUnavailable
+    from modules.fmri.preprocess import PreprocessError
+    from modules.fmri.runner import run_python_pipeline
 
     missing = [name for name, value in (("--bold", args.bold), ("--t1", args.t1), ("--mni-template", args.mni_template)) if not value]
     if missing:

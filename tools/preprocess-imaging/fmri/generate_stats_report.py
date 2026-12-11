@@ -19,9 +19,9 @@ from _bootstrap import ensure_repo_root  # noqa: E402
 
 ensure_repo_root()
 
-from modules.imaging.config import TableInferenceConfig, load_config  # noqa: E402
-from modules.imaging.inference import apply_fdr, table_inference_label, two_sample_table  # noqa: E402
-from modules.imaging.report import render_table_report, write_report  # noqa: E402
+from modules.fmri.config import TableInferenceConfig, load_config  # noqa: E402
+from modules.fmri.inference import apply_fdr, table_inference_label, two_sample_table  # noqa: E402
+from modules.fmri.report import render_table_report, write_report  # noqa: E402
 
 
 def _parse_table(spec: str) -> tuple[str, Path]:

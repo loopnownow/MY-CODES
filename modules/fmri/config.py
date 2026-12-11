@@ -1,7 +1,7 @@
 """Unified, checkable configuration for the rs-fMRI chain.
 
 One JSON config feeds preprocessing, post-analysis, reports and the group GLM.
-The numbers live in :mod:`modules.imaging.defaults`; this module only carries
+The numbers live in :mod:`modules.fmri.defaults`; this module only carries
 them into typed containers and rejects configurations that would silently
 switch the study definition.
 """

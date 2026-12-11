@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from modules.imaging.slice_timing import build_slice_timing, scheme_order, spm_slice_order
+from modules.fmri.slice_timing import build_slice_timing, scheme_order, spm_slice_order
 
 
 def test_even_slices_are_acquired_first() -> None:

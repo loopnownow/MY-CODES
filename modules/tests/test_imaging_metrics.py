@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from modules.imaging import metrics, smoothing
+from modules.fmri import metrics, smoothing
 
 
 def test_alff_and_falff_are_positive_and_bounded() -> None:

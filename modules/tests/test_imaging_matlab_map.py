@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from modules.imaging.matlab_map import coverage, mapping, verify_targets
+from modules.fmri.matlab_map import coverage, mapping, verify_targets
 
 
 def _tools_root() -> Path:

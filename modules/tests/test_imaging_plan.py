@@ -6,8 +6,8 @@ from dataclasses import replace
 
 import pytest
 
-from modules.imaging.config import ConfigError, ImagingConfig
-from modules.imaging.plan import build_plan, validate_plan
+from modules.fmri.config import ConfigError, ImagingConfig
+from modules.fmri.plan import build_plan, validate_plan
 
 
 def _config(tr: float = 2.0) -> ImagingConfig:

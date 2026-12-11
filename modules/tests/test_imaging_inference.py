@@ -8,8 +8,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from modules.imaging.config import TableInferenceConfig, VoxelInferenceConfig
-from modules.imaging.inference import (
+from modules.fmri.config import TableInferenceConfig, VoxelInferenceConfig
+from modules.fmri.inference import (
     apply_fdr,
     apply_fdr_per_table,
     bh_fdr,

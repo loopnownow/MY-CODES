@@ -27,7 +27,7 @@ redirect）。技能 fine-id `stats-analysis` 与别名 `{CODES}` / `STATS_ROOT`
 
 | 目录 | 角色 |
 |---|---|
-| `modules/` | 可复用算法库：`config` / `console`（含 `strobe/` 页；控制台已拆为 `schema_ui` / `settings_layer` / `preview` / `dryrun` / `run` / `serve` + `http_impl` 零注入）/ `stats` / `imaging` / `flowfigure` / `utils` / `validation`（验证 CLI，**不进 wheel**） |
+| `modules/` | 可复用算法库：`config` / `console`（含 `strobe/` 页；控制台已拆为 `schema_ui` / `settings_layer` / `preview` / `dryrun` / `run` / `serve` + `http_impl` 零注入）/ `stats` / `fmri` / `flowfigure` / `utils` / `validation`（验证 CLI，**不进 wheel**） |
 | `tools/` | 运维 / 加工脚本（`clean-data`（含 `impute_excel.py` / `mi_impute.py`）/ `sync` / `preprocess-imaging` / `fill-protocol` / `lab-reference` / `write-paper` / `revise` / `templates` / `orchestrator` / `office` / `verify-refs` / `lit-fulltext` / `manuscript-qc` / `vocab-harvest` / `response-qc` / `draw-flowchart` / `visualization` / `stats-analysis`）。索引与路径口径见 `tools/README.md`。2026-11-01 由资料库已退役旧树 `_code` 并入；`verify-refs` / `lit-fulltext`（P3-B）与 `manuscript-qc` / `vocab-harvest` / `response-qc`（P3-C）、`draw-flowchart` / `visualization` / `stats-analysis`（P3-A）同批从 MY-SKILLS 迁入。t2312u 吸收 OR-CODES 的独特代码与说明到 `tools/or-codes/`（见该夹 `INTAKE-t2312u.md`；不含第三方树与审计数据）。 |
 
 运行时要求 **Python ≥ 3.10**（`pyproject.toml` `requires-python`）。标准库 `tomllib` 仅 3.11+；3.10 下测试依赖可选 `tomli`（`pip install -e ".[dev]"`）。

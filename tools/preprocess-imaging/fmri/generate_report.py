@@ -13,7 +13,7 @@ from _bootstrap import ensure_repo_root  # noqa: E402
 
 ensure_repo_root()
 
-from modules.imaging.report import render_qc_report, write_report  # noqa: E402
+from modules.fmri.report import render_qc_report, write_report  # noqa: E402
 
 
 def main(argv: list[str] | None = None) -> int:

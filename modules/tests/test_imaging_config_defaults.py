@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from modules.imaging.config import ImagingConfig
+from modules.fmri.config import ImagingConfig
 
 
 def _config() -> ImagingConfig:

@@ -14,7 +14,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from modules.imaging import ants_backend
+from modules.fmri import ants_backend
 
 nib = pytest.importorskip("nibabel")
 
@@ -146,8 +146,8 @@ def test_apply_transforms_to_image_keeps_three_dimensions(monkeypatch, tmp_path)
 
 
 def test_runner_stops_before_io_when_antspy_is_absent(monkeypatch, tmp_path) -> None:
-    from modules.imaging.config import ImagingConfig
-    from modules.imaging.runner import run_python_pipeline
+    from modules.fmri.config import ImagingConfig
+    from modules.fmri.runner import run_python_pipeline
 
     monkeypatch.setattr(ants_backend, "is_available", lambda: False)
     config = ImagingConfig.from_dict(
