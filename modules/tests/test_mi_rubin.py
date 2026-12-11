@@ -193,7 +193,7 @@ def test_mi_and_single_agree_on_explicit_stratum():
 def _load_cli():
     import importlib.util
 
-    path = REPO_ROOT / "model-validation" / "mi_impute.py"
+    path = REPO_ROOT / "tools" / "clean-data" / "mi_impute.py"
     spec = importlib.util.spec_from_file_location("mi_impute_under_test", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

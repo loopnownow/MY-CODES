@@ -26,12 +26,14 @@
 | `fill_cln_mrn.py` | 单独追加病历卡号（也可经 `fill_cln_followup --mrn`） |
 | `fill_cln_from_discharge.py` | 从出院小结填判读列 |
 | `impute_cln_en.py` | cln 插补 + 列名英文化（默认 lya_WML） |
+| `impute_excel.py` | 分组分层缺失值插补 CLI（备份 / QC 表 / 小数位对齐）；库函数 `modules/utils/u_impute.py` |
+| `mi_impute.py` | 多重插补：`draw` 出 m 个完成数据集，`pool` 按 Rubin 规则合并（含 Barnard–Rubin 自由度、FMI） |
 | `align_cln_to_rad.py` | cln 对齐 rad ID + 多源空白填充（门禁；默认 xlm_LG，可改 CONFIG） |
 | `fill_cln_from_supplement.py` | 从补充表/2nd sheet 填 cln 空白（门禁；默认 xlm_LG） |
 | `setup_cln_only.py` | clin-only ID + settings.ini（默认 wkl_UGIB） |
 | `_selftest/` | 旧→新等价性夹具（测试用，非课题子工程） |
 
-统计/验证 CLI 在算法库主库 **`%GROK_ROOT%\_GitHub\MY-CODES\model-validation\`**（`compare_val_modes.py`、`downsample_train.py`），见该目录 `README.md`。算法包本体 `%GROK_ROOT%\_GitHub\MY-CODES\modules\`（2026-10-25 起 `_code` 副本退役）。
+统计/验证 CLI 在算法库 **`%GROK_ROOT%\_GitHub\MY-CODES\modules\validation\`**（`compare_val_modes.py`、`downsample_train.py`、`split_leakage_check.py`、`radiology_audit.py`、`recalc_xlsx.py`），见该目录 `README.md`。算法包本体 `%GROK_ROOT%\_GitHub\MY-CODES\modules\`（2026-10-25 起 `_code` 副本退役）。
 
 病历 / HIS 抽取脚本在 `..\clinical-data-extraction\`。
 
@@ -129,4 +131,4 @@ db-runtime = {RAW}/_lab/db-runtime（DB_RUNTIME 可覆盖；建库/新批次活�
 ## 已知注意
 
 * `tidy_verify --profile lxj_AN` 默认始终返回 0；加 `--fail-on-diff` 才在失败时返回 1。
-* 统计脚本不在本目录：见 `%GROK_ROOT%\_GitHub\MY-CODES\model-validation\`。
+* 统计脚本不在本目录：见 `%GROK_ROOT%\_GitHub\MY-CODES\modules\validation\`。

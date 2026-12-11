@@ -7,8 +7,8 @@ alignment, and an ``impute_qc`` sheet. Library code stays in
 
 Usage
 -----
-    python model-validation/impute_excel.py --input data.xlsx --sheet cln --group Group --method mice
-    python model-validation/impute_excel.py --input data.xlsx --all-sheets --method median --output out.xlsx
+    python tools/clean-data/impute_excel.py --input data.xlsx --sheet cln --group Group --method mice
+    python tools/clean-data/impute_excel.py --input data.xlsx --all-sheets --method median --output out.xlsx
 """
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ from typing import List, Optional
 
 import pandas as pd
 
-_REPO_ROOT = Path(__file__).resolve().parents[1]
+_REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
