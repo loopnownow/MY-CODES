@@ -1,4 +1,4 @@
-"""Unit tests for model-validation/split_leakage_check.py."""
+"""Unit tests for modules/validation/split_leakage_check.py."""
 from __future__ import annotations
 
 import csv
@@ -7,7 +7,7 @@ from pathlib import Path
 
 
 REPO = Path(__file__).resolve().parents[2]
-CLI = REPO / "model-validation" / "split_leakage_check.py"
+CLI = REPO / "modules" / "validation" / "split_leakage_check.py"
 
 
 def _load():

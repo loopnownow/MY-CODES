@@ -7,10 +7,10 @@ imputed table gives a too-small SE and a biased point estimate.
 Usage
 -----
     # draw m completed datasets
-    python model-validation/mi_impute.py draw --input cln.xlsx --group Group -m 20 --out-dir mi/
+    python tools/clean-data/mi_impute.py draw --input cln.xlsx --group Group -m 20 --out-dir mi/
 
     # pool one parameter across the draws (long table: term, estimate, variance)
-    python model-validation/mi_impute.py pool --table estimates.csv --n-complete 150
+    python tools/clean-data/mi_impute.py pool --table estimates.csv --n-complete 150
 """
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ from typing import Optional
 
 import pandas as pd
 
-_REPO_ROOT = Path(__file__).resolve().parents[1]
+_REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 

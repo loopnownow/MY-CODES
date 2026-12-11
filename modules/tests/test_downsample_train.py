@@ -5,7 +5,7 @@ import importlib.util
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-CLI = REPO / "model-validation" / "downsample_train.py"
+CLI = REPO / "modules" / "validation" / "downsample_train.py"
 
 
 def _load():

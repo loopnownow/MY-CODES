@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Train-only stratified downsample of negative class (generic CLI).
 
-Belong in ``model-validation`` (queue construction). Project-specific column
+Belongs in ``modules/validation`` (queue construction). Project-specific column
 names are CLI/env parameters — do not hardcode a study into the library API.
 
 Requires tidy_paths from clean-data (CLEAN_DATA_ROOT / ODOC_CODE). Dry-run is
@@ -18,8 +18,9 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+# modules/validation/<this file> -> repo root is two levels up.
 _STAT = Path(__file__).resolve().parent
-_IMPORT = Path(os.environ.get("STATS_ROOT", str(_STAT.parent)))
+_IMPORT = Path(os.environ.get("STATS_ROOT", str(_STAT.parent.parent)))
 
 
 def _default_clean_data_root() -> Path:

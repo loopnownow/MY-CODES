@@ -2,7 +2,7 @@
 name = "stats-analysis"
 # Keep in step with modules/__init__.py __version__; tests/test_version_consistency.py enforces it.
 version = "4.3.5"
-description = "Reusable stats / radiomics analysis library (modules) and model-validation CLIs"
+description = "Reusable stats / radiomics analysis library (modules) and validation CLIs"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { file = "LICENSE" }
@@ -71,7 +71,7 @@ build-backend = "setuptools.build_meta"
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["modules*"]
-exclude = ["modules.tests*"]
+exclude = ["modules.tests*", "modules.validation*"]
 
 [tool.ruff]
 line-length = 120
@@ -84,7 +84,7 @@ ignore = ["E501"]
 [tool.ruff.lint.per-file-ignores]
 # E402: 入口脚本先注入 sys.path / 设环境变量，再 import 本地模块
 "modules/console/console.py" = ["E402"]
-"model-validation/compare_val_modes.py" = ["E402"]
+"modules/validation/compare_val_modes.py" = ["E402"]
 "modules/tests/test_docx_extract.py" = ["E402"]
 "tools/clean-data/tidy_paths.py" = ["E402"]
 "tools/sync/batch_rerun_pipelines.py" = ["E402"]

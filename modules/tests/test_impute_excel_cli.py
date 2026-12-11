@@ -1,4 +1,4 @@
-"""model-validation CLIs: the impute wrapper stays faithful to the library.
+"""tools/clean-data CLI: the impute wrapper stays faithful to the library.
 
 `--group` reaches `z_impute` as an explicitly named column, and an explicit name
 always stratifies. These tests pin that the CLI does not lose the strata on the
@@ -15,7 +15,7 @@ import pandas as pd
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-CLI = REPO_ROOT / "model-validation" / "impute_excel.py"
+CLI = REPO_ROOT / "tools" / "clean-data" / "impute_excel.py"
 
 
 def _load_cli():

@@ -1,0 +1,40 @@
+# MY-CODES/modules/validation — 统计 / 验证课题 CLI
+
+本目录放**可复跑的验证脚本**（顶部 CONFIG、绑课题），不是清洗主链，也不是 `modules/utils` 库。
+它是 `modules/` 下的**脚本区**，不是可导入的子包：没有 `__init__.py`，`pyproject.toml` 的
+`exclude = ["modules.validation*"]` 把它挡在 wheel 外——这些脚本绑课题路径，不该分发给别的环境。
+
+| 位置 | 职责 |
+|---|---|
+| `modules/validation/*.py`（**扁平，无子目录**） | 建模队列、VAL_MODE 对比、泄漏检查、研究卡审计、表重算核验 |
+| `tools/clean-data/`（02 整理/清洗树，本仓 `tools/` 下） | raw→表（合并 / 补全 / 校验 / 抽取）+ **缺失值插补**（`impute_excel.py` / `mi_impute.py`） |
+| `modules/utils/` | 无课题路径的库函数（`u_impute` / `u_mi` 等）— **不接收本目录脚本** |
+
+## 脚本
+
+| 文件 | 作用 | 课题根 |
+|---|---|---|
+| `compare_val_modes.py` | 一次 Train 拟合，三种 VAL_MODE 验证对比 | `PROJECT_ROOT` / `STUDY_ROOT`（默认 `demo_study`） |
+| `downsample_train.py` | train 分层下采样（1:2 Negative） | 同上；源/输出表名见脚本 CONFIG |
+| `split_leakage_check.py` | 检查 patient ID 是否跨 train/val/test 泄漏 | 命令行传入 CSV |
+| `radiology_audit.py` | 放射 AI 研究卡 Markdown 快速审计 | 命令行 / JSON 模板 |
+| `recalc_xlsx.py` | 用 WPS 表格（ET）重算公式 + 扫描 `#REF!`/`#DIV/0!` 等错误；`--check-only` 只扫描 | 命令行传入 xlsx |
+
+缺失值插补的两个 CLI **不在本目录**：见 `tools/clean-data/impute_excel.py`（分组分层插补 + QC 表 + 小数位对齐）
+与 `tools/clean-data/mi_impute.py`（多重插补 draw / Rubin pool）。库函数仍是 `modules/utils/u_impute.py` / `u_mi.py`。
+
+## 运行
+
+```bat
+set PYTHONDONTWRITEBYTECODE=1
+set STATS_ROOT=<path-to-this-repo>
+set PROJECT_ROOT=<path-to-your-study>
+
+python modules\validation\compare_val_modes.py
+python modules\validation\downsample_train.py
+python modules\validation\split_leakage_check.py path\to\splits.csv
+python modules\validation\radiology_audit.py --help
+python modules\validation\recalc_xlsx.py book.xlsx
+```
+
+未设 `STATS_ROOT` 时，脚本默认把仓库根（本文件的上一级）加入 `sys.path`。`downsample_train.py` 默认 `DRY_RUN=True`。

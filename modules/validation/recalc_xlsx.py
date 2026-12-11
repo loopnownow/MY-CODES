@@ -12,8 +12,8 @@ SUM row — not for the pipeline output.
 
 Usage
 -----
-    python model-validation/recalc_xlsx.py book.xlsx
-    python model-validation/recalc_xlsx.py book.xlsx --timeout 30 --json
+    python modules/validation/recalc_xlsx.py book.xlsx
+    python modules/validation/recalc_xlsx.py book.xlsx --timeout 30 --json
 
 Requires WPS Spreadsheets (`et.exe` / KET.Application). Fails loudly if it is missing.
 """
@@ -28,7 +28,7 @@ from typing import Optional
 
 from openpyxl import load_workbook
 
-_REPO_ROOT = Path(__file__).resolve().parents[1]
+_REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 

@@ -1,4 +1,4 @@
-"""model-validation/recalc_xlsx.py: the scan half, which runs without WPS.
+"""modules/validation/recalc_xlsx.py: the scan half, which runs without WPS.
 
 The whole point of the scan is to refuse a false pass. A formula cell openpyxl wrote
 has no cached value until a real engine calculates it, so "no error literals" is not
@@ -16,7 +16,7 @@ from openpyxl import Workbook
 from modules.utils.wps_et import wps_et_available
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-CLI = REPO_ROOT / "model-validation" / "recalc_xlsx.py"
+CLI = REPO_ROOT / "modules" / "validation" / "recalc_xlsx.py"
 
 
 def _load_cli():
