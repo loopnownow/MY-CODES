@@ -426,7 +426,7 @@ HINTS: dict[str, str] = {
     "CLIN_FORCE_CATEGORICAL": "强制按计数的列名。不是等级数字。覆盖计数/计量等级。空=不强制。",
     "FORCE_INTER_FEATURES": "已不参与 Clinical 入选（仅 FORCE_MODEL_FEATURES 手动入模）。键保留兼容旧 ini。",
     "FORCE_MODEL_FEATURES": "手动指定 Clinical / Combined / 列线图临床列 / ROC 单临床曲线。空=默认用多因素 Logistic p < ROC_MV_P_THRESHOLD 的特征。有手选则用手选。有组学时图 A = 这些列 + RadScore。此处的 RadScore 令牌表示纳入组学评分（不把 LASSO/Logistic 成分特征当作临床协变量；成分展开见相关/偏相关/ANCOVA/MLR/热图）。",
-    "FORCE_REMOVE_FEATURES": "子结局/对子页选择。进 Table 1，但不进 nomogram（阅片、泄漏、术中）。已跳过的列不会出现。",
+    "FORCE_REMOVE_FEATURES": "子结局/对子页选择。进 Table 1，但不进单因素 Logistic 表与 nomogram（阅片、泄漏、术中）。已跳过的列不会出现。",
     "READER_COLS": "阅片列。只作对照 ROC/NRI/DCA，不进 nomogram。",
     "SKIP_CLIN_FEATURES": "先选。ID、结局/标记列。不进 Table 1，也不进 nomogram。等级高于强制剔除。姓名只在 LABEL_COL 指向时锁定，不默认跳过 Name。多结局可按页签覆盖。",
     "RAD_ID_COLS": "组学表里不是特征的列（ID、Group 等），不会进组学筛选。",

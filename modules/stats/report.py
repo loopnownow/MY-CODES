@@ -2207,6 +2207,8 @@ def _build_panel(panel_label: str, ds, rad_res, clin_res, panel_title: str,
                 f"< {getattr(cfg, 'TABLE1_P_THRESHOLD', 0.1):g}; "
                 "VIF does not exclude candidates. "
                 "Table 1 p and complete-separation terms do not enter. "
+                "FORCE_REMOVE_FEATURES columns are not shown here and do not "
+                "enter the pool or the model. "
                 "Clinical / Combined / nomogram: FORCE_MODEL_FEATURES if set, else "
                 "multivariate p "
                 f"< {getattr(cfg, 'ROC_MV_P_THRESHOLD', 0.05):g} from the pool table."

@@ -7,7 +7,6 @@
 from __future__ import annotations
 
 import pandas as pd
-import pytest
 
 from modules.stats import data_io
 from modules.stats.data_io import (

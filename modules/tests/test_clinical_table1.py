@@ -87,6 +87,33 @@ def test_empty_force_model_defaults_to_multivar_p():
     assert "sig" in (manual.candidates or [])
 
 
+def test_force_remove_columns_leave_univariate_table():
+    """FORCE_REMOVE_FEATURES: Table 1 yes; univariate table + VIF + model no."""
+    rng = np.random.RandomState(7)
+    n = 60
+    y = np.array([0] * 30 + [1] * 30)
+    clin = pd.DataFrame({
+        "sig": np.concatenate([rng.normal(0, 1, 30), rng.normal(2.0, 1, 30)]),
+        "Reader_1": np.concatenate([np.zeros(30), np.ones(30)]),
+        "noise": rng.normal(0, 1, n),
+    })
+    group = pd.Series(["neg"] * 30 + ["pos"] * 30)
+
+    base = select_clinical(clin, y, group, p_threshold=0.1, dataset_label="unit")
+    assert "Reader_1" in set(base.uni_res["Feature"].astype(str))
+
+    res = select_clinical(
+        clin, y, group, p_threshold=0.1, dataset_label="unit",
+        force_remove_features=["Reader_1"],
+    )
+    feats = set(res.uni_res["Feature"].astype(str))
+    assert "Reader_1" not in feats
+    assert feats == {"sig", "noise"}
+    assert "Reader_1" not in set(res.candidates or [])
+    assert "Reader_1" not in set(res.features or [])
+    assert "Reader_1" in set(res.table1["Variable"].astype(str))
+
+
 def test_multivar_table_has_significance_last():
     from modules.stats.report import _format_mv_df
 

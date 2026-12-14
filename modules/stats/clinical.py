@@ -1452,6 +1452,7 @@ def select_clinical(clin: pd.DataFrame, y_group: np.ndarray, group: pd.Series,
         f for f in force_model_features
         if f not in skip_set and f not in set(force_remove_features)
     ]
+    rm_set = set(force_remove_features)
 
     y_group = np.asarray(y_group).astype(int)
     idx0 = np.where(y_group == 0)[0]
@@ -1494,7 +1495,20 @@ def select_clinical(clin: pd.DataFrame, y_group: np.ndarray, group: pd.Series,
             stepwise_features=list(final_feat),
         )
 
+    if rm_set:
+        print(
+            f"  强制剔除（不进单因素表与模型）: {', '.join(sorted(rm_set))}",
+            flush=True,
+        )
+
     uni_df = _univariate_logistic(clin, y_group)
+    # 强制剔除列同样不进单因素表；VIF 只按留下的变量算（表脚注口径）
+    if rm_set and not uni_df.empty and "Feature" in uni_df.columns:
+        feat_ser = uni_df["Feature"].astype(str)
+        hit = sorted(set(feat_ser) & rm_set)
+        if hit:
+            uni_df = uni_df[~feat_ser.isin(rm_set)].reset_index(drop=True)
+            print(f"  单因素表剔除行: {', '.join(hit)}", flush=True)
     print(f"  Univariate: {len(uni_df)} features")
 
     if not uni_df.empty and "Feature" in uni_df.columns:
@@ -1533,10 +1547,6 @@ def select_clinical(clin: pd.DataFrame, y_group: np.ndarray, group: pd.Series,
             uni_df = uni_df.copy()
             if "VIF" not in uni_df.columns:
                 uni_df["VIF"] = "NA"
-
-    rm_set = set(force_remove_features)
-    if rm_set:
-        print(f"  强制剔除（不进模型）: {', '.join(sorted(rm_set))}")
 
     skip_and_rm = set(skip_set) | rm_set
     candidates = _candidates_from_univariate(
@@ -1604,6 +1614,11 @@ def select_clinical(clin: pd.DataFrame, y_group: np.ndarray, group: pd.Series,
     if bool(getattr(cfg, "DO_FIRTH", False)):
         try:
             firth_uni = _univariate_firth(clin, y_group)
+            if (rm_set and firth_uni is not None and len(firth_uni)
+                    and "Feature" in firth_uni.columns):
+                firth_uni = firth_uni[
+                    ~firth_uni["Feature"].astype(str).isin(rm_set)
+                ].reset_index(drop=True)
             print(f"  Firth univariate: {0 if firth_uni is None else len(firth_uni)} features")
         except Exception as e:
             print(f"  ⚠ Firth univariate failed: {e}")
