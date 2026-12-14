@@ -64,6 +64,35 @@ def test_pre_skip_extra_frame_keeps_only_the_dropped_columns():
     assert dio.pre_skip_extra_frame(None, model).empty
 
 
+def test_analysis_extras_honour_the_manual_text_encode(monkeypatch):
+    """被 SKIP 掉的自选列：主表编码走内置英文字典、TEXT_ENCODE 只作用于模态块，
+    所以在 pre_skip 这一份上按手写映射补一次（只用手写码；缺编码的取值 → NaN，不猜）。"""
+    frame = pd.DataFrame({
+        "Reader_x": ["Well-differentiated", "Dedifferentiated", "dedifferentiated"],
+        "Age": [50, 60, 70],
+    })
+    monkeypatch.setattr(
+        dio.cfg, "TEXT_ENCODE",
+        {"Reader_x": {"Well-differentiated": 0.0, "Dedifferentiated": 1.0}},
+        raising=False,
+    )
+
+    out = dio.encode_analysis_extras(frame)
+
+    assert list(out["Reader_x"])[:2] == [0.0, 1.0]
+    assert pd.isna(out["Reader_x"].iloc[2])       # 'dedifferentiated' 没给编码 → NaN
+    assert list(out["Age"]) == [50, 60, 70]       # 数值列不动
+
+
+def test_analysis_extras_ignore_columns_outside_the_frame(monkeypatch):
+    frame = pd.DataFrame({"Reader_x": ["D", "W"]})
+    monkeypatch.setattr(
+        dio.cfg, "TEXT_ENCODE", {"Gender": {"Female": 0.0, "Male": 1.0}}, raising=False,
+    )
+    out = dio.encode_analysis_extras(frame)
+    assert list(out["Reader_x"]) == ["D", "W"]
+
+
 def test_analysis_clin_merges_pre_skip_columns():
     merged = pp._analysis_clin(_layer(_pre()))
     assert {"Age", "Reader_x"} <= set(merged.columns)

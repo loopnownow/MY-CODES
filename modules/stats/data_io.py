@@ -730,6 +730,27 @@ def pre_skip_extra_frame(cox_clin: Optional[pd.DataFrame],
     return cox_clin[add].reset_index(drop=True)
 
 
+def encode_analysis_extras(frame: Optional[pd.DataFrame]) -> Optional[pd.DataFrame]:
+    """自选对照列按 **手写 TEXT_ENCODE** 编成数值，供 ROC / NRI·IDI / DCA。
+
+    这些列写进 SKIP_CLIN_FEATURES 后早期就被移出建模帧，从没走过文本编码（主表走的是
+    内置英文字典 `_lookup_english_cat`，`TEXT_ENCODE` 只作用于模态块），于是
+    「文本编码」里手写的码对这些列等于没写。这里按手写映射补上：
+    **只用手写映射，不自动补码**（缺编码的取值 → NaN + 打印，不替用户猜）。
+    `cox_clin` 仍留原文，读片一致性按原文读。
+    """
+    if frame is None or not len(frame.columns):
+        return frame
+    from modules.stats import text_encode as _te
+
+    manual = _te.normalize_spec()
+    spec = {c: m for c, m in manual.items() if c in frame.columns}
+    if not spec:
+        return frame
+    out, _ = _te.apply(frame, spec, frame_label="自选对照列")
+    return out
+
+
 def build_cox_clin_frame(
     model_clin: pd.DataFrame,
     source_clin: pd.DataFrame,
@@ -3177,6 +3198,7 @@ def load_data(file: Optional[str] = None, ratio: Optional[float] = None,
     # 各层也带上这些列（行对齐）：ROC / NRI·IDI / DCA 按列名取自选对照列时要用。
     pre_skip_all = pre_skip_extra_frame(cox_clin, clin)
     if len(pre_skip_all.columns):
+        pre_skip_all = encode_analysis_extras(pre_skip_all)
         all_data.pre_skip_clin = pre_skip_all
         train.pre_skip_clin = pre_skip_all.iloc[train_idx].reset_index(drop=True)
         test.pre_skip_clin = pre_skip_all.iloc[test_idx].reset_index(drop=True)
