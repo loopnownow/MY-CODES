@@ -13,13 +13,14 @@ ORAD_ROOT（准备中课题根）::
 
     ZERAD_ROOT → ORAD_ROOT → MS_ORAD_ROOT → <grok>\\drafting（不存在即报错）
 
-子工程根：PROFILE_ENV 环境变量 → 设了 ORAD_ROOT 类变量时在该目录下找，
-否则在 <grok> 各阶段目录（drafting/pre-submit/…）中按 PROFILE_DIRNAME 查找；
-找不到或重名即报错。
+子工程根：PROFILE_ENV 环境变量 → 项目 `ref/settings.ini` 的 `PROFILE` 声明（改名免疫）→
+`PROFILE_DIRNAME` 兜底表；设了 ORAD_ROOT 类变量时只在该目录下找，
+否则在 <grok> 各阶段目录（drafting/pre-submit/…）中查找；找不到或重名即报错。
 """
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -113,21 +114,63 @@ PROFILE_DIRNAME = {
 }
 
 
+#: 项目 `ref/settings.ini` 里的稳定别名键。项目声明后，改夹名不再需要改代码；
+#: 未声明的老题继续走下面的 PROFILE_DIRNAME 兜底表（两张表都留着，声明被删也不致命）。
+PROFILE_DECL_KEY = "PROFILE"
+
+
+def _declared_alias(ini: Path) -> Optional[str]:
+    """读 `ref/settings.ini` 的 ``PROFILE = "..."`` 声明；无声明或不可读返回 None。
+
+    只需一行文本，故不 import 算法库（本模块保持独立）。
+    """
+    try:
+        text = ini.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    for line in text.splitlines():
+        m = re.match(r"\s*" + PROFILE_DECL_KEY + r"\s*=\s*(.+?)\s*$", line)
+        if m:
+            return m.group(1).strip().strip('"').strip("'")
+    return None
+
+
+def declared_project_root(profile: str, roots: list[Path]) -> list[Path]:
+    """在给定阶段根下，找出 `ref/settings.ini` 申报了该 profile 的课题根（改名免疫）。"""
+    hits: list[Path] = []
+    for r in roots:
+        if not r.is_dir():
+            continue
+        for ini in sorted(r.glob("*/ref/settings.ini")):
+            if _declared_alias(ini) == profile:
+                hits.append(ini.parent.parent)
+    return hits
+
+
+def _stage_roots() -> list[Path]:
+    """搜课题目录用的阶段根：ORAD 覆盖时只查该根，否则查各阶段目录（含旧 in-review，读兼容）。"""
+    if _ORAD_FROM_ENV:
+        return [ORAD_ROOT]
+    # canonical stages + legacy in-review dirs still on disk (read compat, t1817u)
+    return stage_root_dirs(GROK_ROOT, include_drafting=True)
+
+
 def project_root(profile: str) -> Path:
-    """子工程根目录：环境变量优先，否则在各阶段目录中查找（找不到或重名即报错）。"""
+    """子工程根目录：环境变量 → 项目 `PROFILE` 声明 → `PROFILE_DIRNAME` 兜底表（找不到/重名即报错）。"""
     key = PROFILE_ENV.get(profile)
     if key:
         raw = os.environ.get(key)
         if raw:
             return Path(raw)
+    roots = _stage_roots()
+    declared = declared_project_root(profile, roots)
+    if len(declared) > 1:
+        raise FileNotFoundError(f"profile 声明重名: {profile} → {', '.join(str(h) for h in declared)}")
+    if declared:
+        return declared[0]
     if profile not in PROFILE_DIRNAME:
         raise KeyError(f"unknown profile: {profile!r} (known: {sorted(PROFILE_DIRNAME)})")
     name = PROFILE_DIRNAME[profile]
-    if _ORAD_FROM_ENV:
-        roots = [ORAD_ROOT]
-    else:
-        # canonical stages + legacy in-review dirs still on disk (read compat, t1817u)
-        roots = stage_root_dirs(GROK_ROOT, include_drafting=True)
     hits = [r / name for r in roots if (r / name).is_dir()]
     if not hits:
         raise FileNotFoundError(f"课题目录不存在: {name}（已查 {', '.join(str(r) for r in roots)}）")
