@@ -124,6 +124,7 @@ CONSOLE_DEFAULTS = {
     "ICC_SHEET": "icc",
     "RAD_ID_COL": "Patient_ID",
     "CLIN_ID_COL": "Patient_ID",
+    "PROFILE": "",
     "LABEL_COL": "",
     "OUTCOME_COLS": [],
     "SKIP_CLIN_FEATURES": [],
