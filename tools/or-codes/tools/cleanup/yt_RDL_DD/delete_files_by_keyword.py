@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
-"""yt_RDL 的 checkpoints 清理（薄壳）。
+"""yt_RDL_DD 的 checkpoints 清理（薄壳）。
 
 实现在 `_Codes\\tools\\cleanup\\_shared\\cleanup_core.py`；
 配置读工程 `settings.ini` 的 [tools] 段（CLEANUP_TARGET_DIR / CLEANUP_ERR_CSV / CLEANUP_KEYWORDS）。
-yt_RDL 的关键词在 settings.ini 里设为 ["habitat"]（其余工程为 aligned/habitat/features）。
-用法：python delete_files_by_keyword.py --project yt_RDL [--execute]
+yt_RDL_DD 的关键词在 settings.ini 里设为 ["habitat"]（其余工程为 aligned/habitat/features）。
+用法：python delete_files_by_keyword.py --project yt_RDL_DD [--execute]
 """
 from __future__ import annotations
 

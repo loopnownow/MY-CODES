@@ -8,7 +8,7 @@
   CLEANUP_TARGET_DIR  目标目录
   CLEANUP_ERR_CSV     含 Patient_ID 列的报错 CSV
   CLEANUP_KEYWORDS    关键词列表；缺省 ["aligned", "habitat", "features"]
-                      （yt_RDL 用 ["habitat"]，由各自 settings.ini 控制）
+                      （yt_RDL_DD 用 ["habitat"]，由各自 settings.ini 控制）
 
 安全：
   * 默认 dry-run；只有 --execute 才真删。

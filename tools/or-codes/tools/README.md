@@ -9,13 +9,13 @@
 
 | 组 | 文件 | 来自工程 | 作用 |
 |---|---|---|---|
-| `match\` | `match_img_ior_updated.py`（工程侧薄壳） | fyh_CAC、fyh_CCEC、ybc_EC、xlm_LUNG、llj_OV、zyp_OV、yt_RDL、jfl_SSD | 影像 ↔ ROI 配对，生成 `combined.csv`（含 fuzzy 兜底与 match_method 标注）。**实现已合并**：4 种形态在 `match\_shared\shape_a..d.py`，工程侧各 10 行薄壳，配置读 `MATCH_CONFIG` |
+| `match\` | `match_img_ior_updated.py`（工程侧薄壳） | fyh_CAC、fyh_CCEC、ybc_EC、xlm_LUNG、llj_OV、zyp_OV、yt_RDL_DD、jfl_SSD | 影像 ↔ ROI 配对，生成 `combined.csv`（含 fuzzy 兜底与 match_method 标注）。**实现已合并**：4 种形态在 `match\_shared\shape_a..d.py`，工程侧各 10 行薄壳，配置读 `MATCH_CONFIG` |
 | `match\` | `match_roi_ovdll.py` | dll_OV | dll_OV 专用配对（命名习惯不同） |
-| `cleanup\` | `delete_files_by_keyword.py`（1 共享实现 + 6 工程薄壳） | fyh_CCEC、ybc_EC、xlm_LUNG、llj_OV、zyp_OV、yt_RDL | 按患者 ID + 关键词清理 `results\checkpoints`。实现 `cleanup\_shared\cleanup_core.py`；工程侧 10 行薄壳（server.py 按 `tools/<组>/<工程>/` 扫描动作）；关键词读 `settings.ini` 的 `CLEANUP_KEYWORDS` |
+| `cleanup\` | `delete_files_by_keyword.py`（1 共享实现 + 6 工程薄壳） | fyh_CCEC、ybc_EC、xlm_LUNG、llj_OV、zyp_OV、yt_RDL_DD | 按患者 ID + 关键词清理 `results\checkpoints`。实现 `cleanup\_shared\cleanup_core.py`；工程侧 10 行薄壳（server.py 按 `tools/<组>/<工程>/` 扫描动作）；关键词读 `settings.ini` 的 `CLEANUP_KEYWORDS` |
 | `adc\` | `batch_adc.py` | ybc_EC、dll_OV | 由 DWI0/DWI1 拟合 ADC 图 |
 | `roi\` | `expand_roi_5mm.py` + `expand_roi_5mm_methods_only.docx` | xlm_LUNG | ROI 外扩 5 mm（附方法说明稿） |
 | `dicom\` | `extract_dll_fold.py` | dll_OV | 按序列抽取 DICOM 目录结构 |
-| `plot\` | `plot_global.py` | yt_RDL | 全局特征/分布绘图 |
+| `plot\` | `plot_global.py` | yt_RDL_DD | 全局特征/分布绘图 |
 | `fit\` | `dki_fit.py`、`ivim_fit.py`、`extract_data_by_roi.py` | jfl_SSD | DKI / IVIM 参数图拟合 + 按 ROI 提取双侧区域均值 |
 | `registry\` | `refresh_g_root_readme.py` | —（工具，不对应工程） | 刷新 `G:\README.md` 的「现有工程登记」表；`--check` 可校验与实盘是否一致 |
 | `audit\` | `l_audit.py`、`l_path_map.py`、`l_offload.py` | —（工具，L 盘） | L 盘结构与路径卫生：`l_audit` 体检（工程名/字符集/层深/`image`-`roi` 分层/`_index.csv` 漂移）；`l_path_map` 抓写死的 `L:` 路径并给改名提案（`--no-rename` = 只回当前实存路径）；`l_offload` 把表/结果件/垃圾外迁到 `G:\_offload\<batch>\`（默认 dry-run，`--execute` 才动，8 线程复制 + 台账） |
@@ -54,7 +54,7 @@ $env:HABITAT_PROJECT='zyp_OV'; python ...\delete_files_by_keyword.py
 | ini 键 | 用于 |
 |---|---|
 | `MATCH_CONFIG` | 影像 ↔ ROI 配对（tasks / output_dir / 关键词） |
-| `CLEANUP_TARGET_DIR`、`CLEANUP_ERR_CSV`、`CLEANUP_KEYWORDS` | 清理 checkpoints（关键词缺省 `["aligned","habitat","features"]`，yt_RDL 为 `["habitat"]`） |
+| `CLEANUP_TARGET_DIR`、`CLEANUP_ERR_CSV`、`CLEANUP_KEYWORDS` | 清理 checkpoints（关键词缺省 `["aligned","habitat","features"]`，yt_RDL_DD 为 `["habitat"]`） |
 | `ADC_ROOT_DIR` | DWI→ADC 拟合根 |
 | `FIT_DKI_ROOT_DIR`、`FIT_IVIM_ROOT_DIR` | DKI / IVIM 拟合根 |
 | `PLOT_MODEL_PATH`、`PLOT_POOLED_PATH`、`PLOT_OUTPUT_DIR` | 绘图输入与输出 |

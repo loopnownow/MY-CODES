@@ -105,7 +105,7 @@ PROFILE_DIRNAME = {
     "ssd": "jfl_SSD_ASL",
     "ssd_dti_ivim": "jfl_SSD_DTI_IVIM",
     "ssd_dki": "jfl_SSD_DKI",
-    "yt_RDL": "yt_RDL",
+    "yt_RDL": "yt_RDL_DD",
     "lxf_PP": "lxf_RP",  # downsample 源表 lxf_LG.xlsx 在 lxf_RP；产出 lxf_PP.xlsx
     "lya_WML": "lya_WML",
     "wkl_UGIB": "wkl_UGIB",

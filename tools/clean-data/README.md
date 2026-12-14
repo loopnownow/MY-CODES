@@ -116,7 +116,7 @@ db-runtime = {RAW}/_lab/db-runtime（DB_RUNTIME 可覆盖；建库/新批次活�
 | `ssd` | `SSD_ROOT` | `jfl_SSD_ASL` |
 | `ssd_dti_ivim` | `SSD_DTI_IVIM_ROOT` | `jfl_SSD_DTI_IVIM` |
 | `ssd_dki` | `SSD_DKI_ROOT` | `jfl_SSD_DKI` |
-| `yt_RDL` | `YT_RDL_ROOT` | `yt_RDL` |
+| `yt_RDL` | `YT_RDL_ROOT` | `yt_RDL_DD` |
 | `lxf_PP` | `LXF_PP_ROOT` | `lxf_RP`（源表 `lxf_LG.xlsx`） |
 | `lya_WML` | `LYA_WML_ROOT` | `lya_WML` |
 | `wkl_UGIB` | `WKL_UGIB_ROOT` | 脚本默认 `%GROK_ROOT%\reviewing\wkl_UGIB` |

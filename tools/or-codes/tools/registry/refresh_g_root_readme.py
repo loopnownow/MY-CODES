@@ -26,7 +26,7 @@ README = ROOT / "README.md"
 BEGIN = "<!-- REGISTRY:BEGIN"
 END = "<!-- REGISTRY:END -->"
 FIXED_ORDER = ["fyh_CAC", "fyh_CCEC", "ybc_EC", "xlm_LUNG", "dll_OV",
-               "llj_OV", "zyp_OV", "yt_RDL", "dyf_SSD", "jfl_SSD"]
+               "llj_OV", "zyp_OV", "yt_RDL_DD", "dyf_SSD", "jfl_SSD"]
 KIND = {"dyf_SSD": "MATLAB T1-VBM", "jfl_SSD": "Python 双数据集"}
 
 

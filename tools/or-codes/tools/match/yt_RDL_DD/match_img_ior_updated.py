@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-"""yt_RDL 的影像↔ROI 配对（薄壳）。
+"""yt_RDL_DD 的影像↔ROI 配对（薄壳）。
 
 实现在 `_Codes\tools\match\_shared\shape_d.py`；配置读工程 `settings.ini` 的 `MATCH_CONFIG`。
-用法：python match_img_ior_updated.py --project yt_RDL [--dry-run] [--output-dir ...]
+用法：python match_img_ior_updated.py --project yt_RDL_DD [--dry-run] [--output-dir ...]
 """
 from __future__ import annotations
 
