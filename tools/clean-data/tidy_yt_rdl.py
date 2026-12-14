@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-"""yt_RDL 课题路径与 cln 读表辅助（扁平，非子工程包）。
+"""yt_RDL_DD 课题路径与 cln 读表辅助（扁平，非子工程包）。
 
 路径唯一出处：本模块 + ``tidy_paths``（profile ``yt_RDL``）。
-临时文件 → ``.Del/harvested/yt_RDL``；说明/CSV → ``<project>/ref``；主表在课题根。
+临时文件 → ``.Del/harvested/yt_RDL_DD``；说明/CSV → ``<project>/ref``；主表在课题根。
 """
 from __future__ import annotations
 
@@ -14,14 +14,14 @@ PROFILE = "yt_RDL"
 
 PROJECT_ROOT: Path = project_root(PROFILE)
 REF: Path = source_dir(PROFILE)
-WORK: Path = DEL_ROOT / "harvested" / "yt_RDL"  # t1490u
+WORK: Path = DEL_ROOT / "harvested" / "yt_RDL_DD"  # t1490u
 BACKUP: Path = WORK / "backup"
 
 INPUT_XLS = [REF / f"{n}.xls" for n in ("20", "24", "26")]
 RESULTS_7Z = REF / "Results.7z"
 RESULTS_TXT = WORK / "Results"
 JINSHAN_CSV = WORK / "jinshan_extracted_data.csv"
-YT_XLSX = PROJECT_ROOT / "yt_RDL.xlsx"
+YT_XLSX = PROJECT_ROOT / "yt_RDL_DD.xlsx"
 
 CAND_XLSX = REF / "yt_RDL_脂肪肉瘤候选_合并表.xlsx"
 FU_XLSX = PROJECT_ROOT / "yt_RDL_脂肪肉瘤候选_合并表_随访.xlsx"
@@ -49,7 +49,7 @@ def ensure_dirs() -> None:
 
 
 def read_yt_cln(cohort_only: bool = True):
-    """读 yt_RDL.xlsx 的 cln 表。
+    """读 yt_RDL_DD.xlsx 的 cln 表。
 
     ``cohort_only=True`` 只返回本课题已判读的原始队列（去掉回填追加行）。
     """

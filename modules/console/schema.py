@@ -13,7 +13,7 @@ SECTION_DEFS: list[tuple[str, str, list[str]]] = [
     ("repro", "可重复性", ["DO_REPRO", "SEED", "TRAIN_RATIO", "SPLIT_COL",
         "USE_INTERNAL_SPLIT_WHEN_EXTERNAL"]),
     ("io", "数据与路径", ["DO_IO",
-        "INPUT", "MODULES_DIR", "RAD_SHEET", "CLIN_SHEET", "QC_SHEET", "ICC_SHEET",
+        "INPUT", "MODULES_DIR", "PROFILE", "RAD_SHEET", "CLIN_SHEET", "QC_SHEET", "ICC_SHEET",
         "RAD_ID_COL", "CLIN_ID_COL", "CLIN_PATH",
         "CLIN_SCORE", "QC_ID_COL", "QC_SCORE", "ICC_ID_COL", "ICC_SCORE",
         "RAD_PATH", "LABEL_COL", "OUT_DIR",
@@ -158,6 +158,7 @@ for _sid, _title, _keys in SECTION_DEFS:
 
 LABELS = {
     "INPUT": "数据文件",
+    "PROFILE": "工程别名（clean-data）",
     "RAD_SHEET": "组学 sheet（可空）",
     "CLIN_SHEET": "临床 sheet（可空）",
     "QC_SHEET": "质控 sheet（可空）",
@@ -380,6 +381,7 @@ HOT_KEYS = {
 
 HINTS: dict[str, str] = {
     "INPUT": "主数据 Excel，相对工程根目录或绝对路径。须能打开，并含组学/临床等工作表。左侧「数据」框只覆盖本次运行，点「写回」才会改这一项。",
+    "PROFILE": "clean-data 工具用的稳定别名（如 yt_RDL）：改阶段夹名后仍能定位本工程，由 {CODES}\\tools\\clean-data\\tidy_paths.py 读取。留空＝按夹名走 PROFILE_DIRNAME 兜底表。",
     "RAD_SHEET": "组学所在工作表。可空；与临床必须二选一。可选工作簿里任意工作表（不限于 rad）。空=本次不做组学/LASSO。",
     "CLIN_SHEET": "临床所在工作表。可空；与组学必须二选一。可选任意工作表（不限于 cln）。空且仅有组学时，用组学 ID/Group 合成临床表。",
     "QC_SHEET": "质控工作表。可空=不写 ref/qc.html。可选任意工作表名。",
