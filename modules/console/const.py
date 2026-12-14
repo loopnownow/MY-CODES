@@ -83,7 +83,7 @@ EXCLUDE_SELECT_KEYS = (
 )
 EXCLUDE_EMPTY_LABELS = {
     "EXCLUDE_FILE": "（空＝默认用该结局结果夹 false_classification.xlsx）",
-    "EXCLUDE_SHEET": "（空＝默认 exc）",
+    "EXCLUDE_SHEET": "（空＝默认 exc；所选文件没有该表＝不排除）",
     "EXCLUDE_COL": "（空＝默认 exc）",
     "EXCLUDE_ROW": "（空＝整列当 ID）",
 }

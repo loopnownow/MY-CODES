@@ -19,6 +19,7 @@ from modules.stats.false_class import (
     EXT_SHEET_DEFAULT,
     append_external_false_class_sheet,
     build_external_false_class_block,
+    save_false_classification_xlsx,
 )
 
 
@@ -155,10 +156,50 @@ def test_append_sheet_keeps_dev_and_exc_and_is_idempotent(tmp_path):
     assert list(pd.read_excel(path, sheet_name="false_classification")["ID"]) == ["A", "B"]
 
 
-def test_append_sheet_creates_file_with_exc_when_missing(tmp_path):
+def test_append_sheet_creates_file_without_blank_exc(tmp_path):
+    """报告表不再预建空 exc 工作单（CC 2026-12-14）。"""
     path = tmp_path / "out" / "false_classification.xlsx"
     append_external_false_class_sheet(str(path), [_block(("E9", "E10"))])
     wb = openpyxl.load_workbook(path)
-    assert EXT_SHEET_DEFAULT in wb.sheetnames
+    assert wb.sheetnames == [EXT_SHEET_DEFAULT]
+    assert wb[EXT_SHEET_DEFAULT]["A2"].value == "E9"
+
+
+def _detail() -> pd.DataFrame:
+    return pd.DataFrame({
+        "PatientID": ["A", "B"], "Label": [1, 0], "Score": [1.2, -0.4],
+        "Prob": [0.9, 0.1], "Threshold": [0.5, 0.5], "Class": ["TP", "TN"],
+        "Layer": ["all", "all"], "Model": ["RadScore", "RadScore"],
+    })
+
+
+def test_save_writes_no_blank_exc_sheet(tmp_path):
+    path = tmp_path / "false_classification.xlsx"
+    save_false_classification_xlsx({"RadScore": _detail()}, str(path))
+    assert openpyxl.load_workbook(path).sheetnames == ["false_classification"]
+
+
+def test_save_keeps_filled_exc_sheet(tmp_path):
+    """已填排除 ID 的文件：原样保留，不丢名单。"""
+    path = tmp_path / "false_classification.xlsx"
+    with pd.ExcelWriter(path, engine="openpyxl") as writer:
+        _detail().to_excel(writer, sheet_name="false_classification", index=False)
+        pd.DataFrame({"exc": ["p1", "p2"]}).to_excel(
+            writer, sheet_name="exc", index=False
+        )
+    save_false_classification_xlsx({"RadScore": _detail()}, str(path))
+    wb = openpyxl.load_workbook(path)
     assert "exc" in wb.sheetnames
-    assert wb["false_classification_ext"]["A2"].value == "E9"
+    assert [wb["exc"].cell(r, 1).value for r in (2, 3)] == ["p1", "p2"]
+
+
+def test_save_drops_empty_exc_sheet(tmp_path):
+    """全空 exc 表不再带进新文件。"""
+    path = tmp_path / "false_classification.xlsx"
+    with pd.ExcelWriter(path, engine="openpyxl") as writer:
+        _detail().to_excel(writer, sheet_name="false_classification", index=False)
+        pd.DataFrame({"exc": [None, None]}).to_excel(
+            writer, sheet_name="exc", index=False
+        )
+    save_false_classification_xlsx({"RadScore": _detail()}, str(path))
+    assert openpyxl.load_workbook(path).sheetnames == ["false_classification"]

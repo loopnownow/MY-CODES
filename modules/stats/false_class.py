@@ -5,7 +5,7 @@ false_class.py — 假阳性/假阴性个体分类
       （与 Results{子项目}.html 同目录，随 OUT_DIR；不写工程根）
 工作表：
   false_classification — ID | Split | Group | Pattern | 各模型 TP/TN/FP/FN（开发队列）
-  exc — 排除名单（默认即本文件；重写时保留已填 ID）
+  exc — 排除名单：**不再预建空表**；只有该文件里已填过排除 ID 时才原样保留
   false_classification_ext — 外验逐例块（仅 FALSE_CLASS_EXTERNAL=true；见本文件尾部
       build_external_false_class_block / append_external_false_class_sheet）
 Pattern：all_FN / all_FP（仅当各模型非空单元格全为 FN 或全为 FP）；其余为空
@@ -374,11 +374,12 @@ def save_false_classification_xlsx(
     n_all_fp = int((wide["Pattern"] == "all_FP").sum()) if "Pattern" in wide.columns else 0
     n_colored = 0
     from modules import config as _cfg
-    from modules.stats.data_io import blank_exc_dataframe
 
     exc_sheet = str(getattr(_cfg, "EXCLUDE_SHEET", "exc") or "exc")
     exc_col = str(getattr(_cfg, "EXCLUDE_COL", "exc") or "exc")
-    exc_df = blank_exc_dataframe(exc_col)
+    # 报告表不预建空 exc 工作单（CC 2026-12-14）。只有旧文件里已填过排除 ID
+    # （该列有非空值）才原样保留，避免丢掉用户已填名单。
+    exc_df = None
     if os.path.isfile(out_path):
         try:
             xl = pd.ExcelFile(out_path)
@@ -389,18 +390,30 @@ def save_false_classification_xlsx(
             if hit is not None:
                 kept = pd.read_excel(xl, sheet_name=hit)
                 if kept is not None and not kept.empty:
-                    exc_df = kept
-                    print(f"  keep existing exclude sheet {hit!r} ({len(kept)} row(s))")
+                    col_series = (
+                        kept[exc_col] if exc_col in kept.columns else kept.iloc[:, 0]
+                    )
+                    filled = col_series.notna() & (
+                        col_series.astype(str).str.strip() != ""
+                    )
+                    if bool(filled.any()):
+                        exc_df = kept
+                        print(
+                            f"  keep existing exclude sheet {hit!r} "
+                            f"({int(filled.sum())} filled row(s))"
+                        )
         except Exception as e:
             print(f"  ⚠ could not reuse existing exc sheet: {e}")
 
     with pd.ExcelWriter(out_path, engine="openpyxl") as writer:
         wide.to_excel(writer, sheet_name="false_classification", index=False)
-        try:
-            exc_df.to_excel(writer, sheet_name=exc_sheet, index=False)
-        except Exception as e:
-            print(f"  ⚠ write exc sheet failed: {e}")
-            pd.DataFrame(columns=["exc"]).to_excel(writer, sheet_name="exc", index=False)
+        if exc_df is not None:
+            try:
+                exc_df.to_excel(writer, sheet_name=exc_sheet, index=False)
+            except Exception as e:
+                print(f"  ⚠ write exc sheet failed: {e}")
+        else:
+            print("  exc 工作单未写入（无已填排除 ID；报告表不预建空表）")
         try:
             ws = writer.sheets["false_classification"]
             n_colored = _apply_false_class_colors(ws)
@@ -524,7 +537,8 @@ def append_external_false_class_sheet(
     """把外验块写成 ``false_classification_ext`` 工作表；返回着色单元格数。
 
     只增不减：``false_classification``（开发队列）与 ``exc``（排除名单）原样保留，
-    不重写、不重算，避免动到既有下游依赖。文件不存在时新建（并补一张空 ``exc``）。
+    不重写、不重算，避免动到既有下游依赖。文件不存在时新建，且**不预建空 ``exc``**
+    （CC 2026-12-14：报告表只放错分名单）。
     """
     from modules.utils import dry_run as _dry
     if _dry.skip_write(out_path, what="false_classification ext sheet"):
@@ -543,19 +557,9 @@ def append_external_false_class_sheet(
     if os.path.isfile(out_path):
         wb = openpyxl.load_workbook(out_path)
     else:
-        from modules import config as _cfg
-        from modules.stats.data_io import blank_exc_dataframe
-
+        # 报告表不预建空 exc 工作单
         wb = openpyxl.Workbook()
         wb.remove(wb.active)
-        ws_exc = wb.create_sheet(
-            str(getattr(_cfg, "EXCLUDE_SHEET", "exc") or "exc")
-        )
-        ws_exc.append(
-            list(blank_exc_dataframe(
-                str(getattr(_cfg, "EXCLUDE_COL", "exc") or "exc")
-            ).columns)
-        )
     if sheet_name in wb.sheetnames:
         del wb[sheet_name]
     ws = wb.create_sheet(sheet_name)

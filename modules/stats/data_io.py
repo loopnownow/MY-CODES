@@ -2277,10 +2277,9 @@ def _load_raw_tables(file: Optional[str] = None):
         raise ValueError(
             "CLIN_SHEET 与 RAD_SHEET 必须二选一（可同时为空以外的任意工作表名，但不能都空）"
         )
-    if bool(getattr(cfg, "DO_EXCLUDE_SAMPLES", True)):
-        for ex_path in resolve_exclude_files():
-            if os.path.isfile(ex_path):
-                ensure_blank_exc_sheet(ex_path, create_if_missing_file=False)
+    # CC 2026-12-14：不再给默认排除表（该结局结果夹的 false_classification.xlsx）
+    # 自动补建空 exc 工作单——报告表只放错分名单。排除名单请在所选文件里自建排除表，
+    # 或用 EXCLUDE_IDS；ensure_blank_exc_sheet 保留为可显式调用的工具。
     block_sig = "|".join(f"{b.name}:{b.resolved_sheet}" for b in block_specs)
     cache_key = f"xlsx::{xfile}::{rad_sheet}::{clin_sheet}::blocks={block_sig}"
     if cache_key in _RAW_TABLE_CACHE:
