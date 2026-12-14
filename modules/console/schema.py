@@ -496,7 +496,7 @@ HINTS: dict[str, str] = {
     "ROC_PLOT_SCORE_CURVES": "开（默认）=ROC 图画分数曲线（Clinical / RadScore / 各块分数，即线性拟合后）。关则图上只留入选特征与 Combined。",
     "DO_NRI": "相对旧模型的 NRI/IDI。",
     "DO_READER_AGREEMENT": "关=默认。开=多分类读片/模型 vs 病理一致性（不走二分类 Reader ROC/NRI/DCA，不用 READER_VALUE_MAP）。",
-    "AGREEMENT_CIRCLES": "比较圈列表：name / reader_cols / exclude_flag_col / 可选 subsets。不要写入 OUTCOME_COLS。",
+    "AGREEMENT_CIRCLES": "比较圈：下拉勾读者列，勾中的列合成一个圈（≥2 列按配对一致性）。ini 里存 [{name: circle_1, reader_cols: [...]}]；要多圈或写 label / exclude_flag_col / subsets，直接在 settings.ini 手写（界面会退回 JSON 框，不覆盖）。不要把结局列写进来。",
     "AGREEMENT_GOLD_COL": "金标准列，默认 Pathology。",
     "AGREEMENT_CATEGORY_ORDER": "混淆矩阵与 kappa 的类别顺序。",
     "AGREEMENT_KAPPA_WEIGHTS": "空/null=不加权；linear / quadratic。",

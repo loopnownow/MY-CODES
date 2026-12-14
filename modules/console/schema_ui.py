@@ -507,6 +507,29 @@ def _uniq_keep(seq) -> list[str]:
         out.append(s)
     return out
 
+_AGREEMENT_CIRCLE_SIMPLE_KEYS = {"name", "reader_cols"}
+
+
+def _agreement_circles_simple(value: Any) -> list[str] | None:
+    """「一个圈装多列」的界面值 → 读者列名；不是这种写法就返回 None。
+
+    只认空列表，或只有一个只带 name / reader_cols 的圈。带 label / gold_col /
+    exclude_flag_col / subsets 等高级字段，或有多圈时返回 None：那种写法界面
+    不碰（退回 JSON 框），免得一保存就把人家的圈拆了。
+    """
+    if value is None or value == "" or value == []:
+        return []
+    if not isinstance(value, (list, tuple)) or len(value) != 1:
+        return None
+    item = value[0]
+    if not isinstance(item, dict) or (set(item) - _AGREEMENT_CIRCLE_SIMPLE_KEYS):
+        return None
+    readers = _as_name_list(
+        item.get("reader_cols") or item.get("readers") or item.get("reader_columns")
+    )
+    return [str(x).strip() for x in readers if str(x).strip()]
+
+
 def _widget_for(key: str, value: Any, sheets: list[str], clin_cols: list[str],
                 rad_id_cols: list[str], icc_cols: list[str],
                 group_levels: list[str] | None = None,
@@ -579,6 +602,20 @@ def _widget_for(key: str, value: Any, sheets: list[str], clin_cols: list[str],
         field["option_pool"] = pool
         field["add_options"] = [c for c in pool if c not in set(picked)]
         field["add_label"] = "+ 搜索列名"
+        return field
+    if key == "AGREEMENT_CIRCLES":
+        # 下拉勾读者列 = 一个圈（≥2 列按配对一致性，paired 由 normalize_circles 自动开）。
+        picked = _agreement_circles_simple(value)
+        if picked is None:
+            field["widget"] = "json"
+            return field
+        pool = _uniq_keep([str(c) for c in clin_cols] + picked)
+        field["value"] = picked
+        field["widget"] = "checklist"
+        field["pool_from"] = "clin"
+        field["option_pool"] = pool
+        field["add_options"] = [c for c in pool if c not in set(picked)]
+        field["add_label"] = "+ 选择读者列"
         return field
     if key in ("TD_IPCW_TIME_COL", "TD_IPCW_STATUS_COL"):
         cur = str(value or "").strip()
@@ -809,6 +846,15 @@ def _widget_for(key: str, value: Any, sheets: list[str], clin_cols: list[str],
         opts = [""] + list(clin_cols)
         if value and str(value) not in opts:
             opts = ["", str(value)] + list(clin_cols)
+        field["options"] = opts
+        return field
+    if key == "AGREEMENT_GOLD_COL":
+        # 一致性金标准列：下拉选临床表列名；表里没有的旧值仍留首位，不静默改配置。
+        field["widget"] = "select"
+        opts = [str(c) for c in clin_cols]
+        cur = "" if value is None else str(value).strip()
+        if cur and cur not in opts:
+            opts = [cur] + opts
         field["options"] = opts
         return field
     if key == "SPLIT_COL":

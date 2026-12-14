@@ -14,6 +14,7 @@ const S = {
   pvExcMeta: {},
   pvExcMetaByFile: {},
   kvFoldOpen: {},
+  secFoldOpen: {},
 };
 
 
@@ -934,6 +935,21 @@ function selectedNames(v) {
   }
   return [];
 }
+// 「一致性比较圈」：ini 里是圈对象列表，界面上只编「一个圈装多列」。
+// 多圈或带 label / gold_col / exclude_flag_col / subsets 等高级字段时原样返回，走 JSON 框，不静默改写。
+function unpackAgreementCircles(v) {
+  if (!Array.isArray(v) || v.length !== 1) return v;
+  const item = v[0];
+  if (!item || typeof item !== "object" || Array.isArray(item)) return v;
+  if (Object.keys(item).some(k => k !== "name" && k !== "reader_cols")) return v;
+  return selectedNames(item.reader_cols);
+}
+function packAgreementCircles(v) {
+  if (!Array.isArray(v)) return v;
+  if (v.some(x => x && typeof x === "object")) return v;   // 已经是圈对象：原样回写
+  const readers = selectedNames(v);
+  return readers.length ? [{name: "circle_1", reader_cols: readers}] : [];
+}
 function dropdownOptions(f, have) {
   const haveS = selectedNames(have);
   const haveTok = new Set(haveS.map(nameToken));
@@ -1554,7 +1570,9 @@ function fieldValue(key) {
     if (key === "SUBGROUP_COL") return "";
     // 结局页没有手填展示名时用分组卡。不要改成结局列名 / non_结局列名。
   }
-  return S.values[key];
+  const raw = S.values[key];
+  // 一致性比较圈：界面（勾选、下拉候选）只认读者列名，ini 里存圈对象（见 packAgreementCircles）。
+  return key === "AGREEMENT_CIRCLES" ? unpackAgreementCircles(raw) : raw;
 }
 
 /** Shared continuous vars: UI edits CORR_* and mirrors PARTIAL_* (settings.ini keeps both). */
@@ -1588,6 +1606,7 @@ function mirrorSharedCorrPartial(key, val) {
   S.values[other] = copy;
 }
 function setFieldValue(key, val) {
+  if (key === "AGREEMENT_CIRCLES") val = packAgreementCircles(val);
   const pair = pairTab();
   const oc = pairOwnerOutcome();
   if (pair && oc && PAIR_OVERRIDE_KEYS.has(key)) {
@@ -3055,7 +3074,29 @@ function moduleSwitchKey(id) {
     rad: "DO_LASSO",
     radlog: "DO_RAD_LOGISTIC",
     fig: "DO_FIGURE_PANELS",
+    reader_agreement: "DO_READER_AGREEMENT",
   }[id] || "";
+}
+// 判定「模块开没开」用的开关：模块开关优先，其次标题行里的开关（见 sectionStateKey 的注释）。
+function sectionStateKey(id) {
+  // 开关在标题行里的模块：ROC 的 DO_ROC、生存曲线的 DO_SURVIVAL（IPCW / Landmark 与 KM 独立，
+  // 所以 DO_SURVIVAL 关掉时只折叠、不置灰，展开后仍要能填时间与状态列）。
+  const inTitle = { roc: "DO_ROC", surv: "DO_SURVIVAL" };
+  return moduleSwitchKey(id) || inTitle[id] || "";
+}
+function sectionFoldOpen(id) {
+  const m = S.secFoldOpen || {};
+  return Object.prototype.hasOwnProperty.call(m, id) ? !!m[id] : null;
+}
+// 点标题折叠/展开；记下用户的选择，重绘后不弹回默认。
+function toggleSection(h3) {
+  const block = h3 && h3.parentNode;
+  if (!block || !block.classList) return;
+  block.classList.toggle("off");
+  const id = block.getAttribute("data-sec") || "";
+  if (!id) return;
+  if (!S.secFoldOpen) S.secFoldOpen = {};
+  S.secFoldOpen[id] = !block.classList.contains("off");
 }
 function switchOn(key) {
   if (!key) return true;
@@ -3073,7 +3114,13 @@ function titleSwitchHtml(keys) {
 }
 function sectionHead(id, title, extra, hint, titleKeys) {
   const key = moduleSwitchKey(id);
-  const dim = key && !switchOn(key) ? " mod-off" : "";
+  const stateKey = sectionStateKey(id);
+  const on = !stateKey || switchOn(stateKey);
+  const fold = sectionFoldOpen(id);
+  // 没开启的模块默认折叠；用户点过标题就听用户的。
+  const collapsed = fold === null ? !!stateKey && !on : !fold;
+  // 置灰只跟标题栏左侧的模块开关走：开关在标题行里的模块（ROC / 生存曲线）不能置灰，否则展开也改不了。
+  const cls = (key && !switchOn(key) ? " mod-off" : "") + (collapsed ? " off" : "");
   let tip = "启用";
   if (key && S.schema) {
     const f = S.schema.find(x => x.key === key);
@@ -3088,8 +3135,8 @@ function sectionHead(id, title, extra, hint, titleKeys) {
   const peers = titleSwitchHtml(titleKeys);
   const peerGap = peers ? `<span class="title-gap" aria-hidden="true"></span>` : "";
   return {
-    dim,
-    html: `<h3${headTip} onclick="this.parentNode.classList.toggle('off')">${sw}<span class="sec-title">${esc(title)}</span>${n}${peerGap}${peers}</h3>`,
+    cls,
+    html: `<h3${headTip} onclick="toggleSection(this)">${sw}<span class="sec-title">${esc(title)}</span>${n}${peerGap}${peers}</h3>`,
   };
 }
 function dropSwitch(id, fields) {
@@ -3217,7 +3264,7 @@ function renderForm() {
       const sub = chunks.filter(c => c.id === "subproj").map(c => c.html).join("");
       if (!sub && !rest) return "";
       const head = sectionHead("io", "结局 / 子工程", "", "数据文件、工作表、ID 列、外验与排除名单在「数据预览」页；阅片列方向（0/1）在「文本编码」卡里。");
-      return `<div class="sec-block${head.dim}" data-sec="io">
+      return `<div class="sec-block${head.cls}" data-sec="io">
       ${head.html}
       <div class="sec-body io-sheets">${sub}<div id="ioGrpSlot"></div>${rest}</div>
     </div>`;
@@ -3232,7 +3279,7 @@ function renderForm() {
       if (!bools.length && !rest.length && !titleKeys.length) return "";
       const hint = "全局：错分表、多重校正、VIF 警告阈值与 Bootstrap 次数。VIF 高阈值不再用于剔除候选。";
       const head = sectionHead("switch", g.title, bools.length + rest.length, hint, titleKeys);
-      return `<div class="sec-block${head.dim}" data-sec="switch">
+      return `<div class="sec-block${head.cls}" data-sec="switch">
       ${head.html}
       <div class="sec-body switch-body">
         ${bools.length ? `<div class="sec-bools">${bools.map(renderField).join("")}</div>` : ""}
@@ -3246,7 +3293,7 @@ function renderForm() {
       const vis = fields.filter(f => !isHiddenField(f) && !titleSet.has(f.key));
       const hint = "种子、训练比例、分组列。「有外验仍做内拆」在标题行：开=已有外验时仍做内部训练/验证。";
       const head = sectionHead("repro", g.title, vis.length + titleKeys.length, hint, titleKeys);
-      return `<div class="sec-block${head.dim}" data-sec="repro">
+      return `<div class="sec-block${head.cls}" data-sec="repro">
       ${head.html}
       <div class="sec-body repro-body">${vis.map(renderField).join("")}</div>
     </div>`;
@@ -3265,7 +3312,7 @@ function renderForm() {
       if (!left.length) return "";
       const hint = "计数/计量等级与强制类型。都不在临床筛选模块。文本编码在下一个模块。";
       const head = sectionHead("clinprep", g.title, left.length, hint);
-      return `<div class="sec-block${head.dim}" data-sec="clinprep">
+      return `<div class="sec-block${head.cls}" data-sec="clinprep">
       ${head.html}
       <div class="sec-body clinprep-body">${left.map(renderField).join("")}</div>
     </div>`;
@@ -3278,7 +3325,7 @@ function renderForm() {
       const outcHtml = outc
         ? `<div class="enc-sub"><div class="subh">结局编码</div>${renderField(outc)}</div>`
         : "";
-      return `<div class="sec-block${head.dim}" data-sec="encode">
+      return `<div class="sec-block${head.cls}" data-sec="encode">
       ${head.html}
       <div class="sec-body encode-body">
         <details class="kv-fold" data-fold="encode"${open}>
@@ -3312,7 +3359,7 @@ function renderForm() {
       const html = vis.map(renderField).join("");
       const hint = "单因素 / 多因素表与 Firth 在标题行。Table1 p 在 body。临床分数一律在入选变量后做原始尺度 OLS（线性拟合开关已取消）。计数/计量等级与强制计数在临床预处理。";
       const head = sectionHead("clin", g.title, vis.length, hint, titleKeys);
-      return `<div class="sec-block${head.dim}" data-sec="clin">
+      return `<div class="sec-block${head.cls}" data-sec="clin">
       ${head.html}
       <div class="sec-body clin-body">${html}</div>
     </div>`;
@@ -3326,7 +3373,7 @@ function renderForm() {
       ) || rows.length > 0;
       if (!hasRad) {
         const head = sectionHead("radblocks", g.title, "未用", "未指定组学 sheet，跳过预处理与建模。要做组学请回「数据预览」选择组学表。", titleKeys);
-        return `<div class="sec-block off${head.dim}" data-sec="radblocks">
+        return `<div class="sec-block off${head.cls}" data-sec="radblocks">
       ${head.html}
       <div class="sec-body radprep-body"></div>
     </div>`;
@@ -3344,7 +3391,7 @@ function renderForm() {
       const shown = left;
       const hint = "每块一张工作表（工作表与 ID 列在「数据预览」页分配）。每块两段：预处理（ICC / 相关 / 界值）→ 筛选（LASSO / Logistic；每块按方法给 α·折数·λ 或 uni_p·mv_p·Firth）。归一化在标题行。留空 = 继承本模块顶部的全局设置。";
       const head = sectionHead("radblocks", g.title, rows.length ? rows.length : "未用", hint, titleKeys);
-      return `<div class="sec-block${head.dim}" data-sec="radblocks">
+      return `<div class="sec-block${head.cls}" data-sec="radblocks">
       ${head.html}
       <div class="sec-body radblocks-body">
         ${shown.length ? `<div class="radprep-body">${shown.map(renderField).join("")}</div>` : ""}
@@ -3355,7 +3402,7 @@ function renderForm() {
     if (g.id === "combined") {
       const hint = "Combined 主模型的口径与纳入/剔除块：per_block=临床+每块分别；joint=临床+全部块一次 GLM。块自身的方法与预处理在「组学模块」。临床块固定走临床筛选（Logistic）。";
       const head = sectionHead("combined", g.title, "", hint);
-      return `<div class="sec-block${head.dim}" data-sec="combined">
+      return `<div class="sec-block${head.cls}" data-sec="combined">
       ${head.html}
       <div class="sec-body combined-body">${combinedPanel()}</div>
     </div>`;
@@ -3369,19 +3416,20 @@ function renderForm() {
       const hint = "先按标记侧和最少列数识别，再勾选筛选、分类、剥离。勾选排除的不进任何分析。手填分类后，未排除的标记可分进各类，每一类单独做 Logistic。都不填则仍是一份 RadScore。剥离只改显示名。";
       if (!hasRad) {
         const head = sectionHead("radmark", g.title, "未用", "未指定组学 sheet，跳过标记。要做组学请回「数据预览」选择组学表。");
-        return `<div class="sec-block off${head.dim}" data-sec="radmark">
+        return `<div class="sec-block off${head.cls}" data-sec="radmark">
       ${head.html}
       <div class="sec-body radmark-body"></div>
     </div>`;
       }
       const head = sectionHead("radmark", g.title, "", hint);
-      return `<div class="sec-block${head.dim}" data-sec="radmark">
+      return `<div class="sec-block${head.cls}" data-sec="radmark">
       ${head.html}
       <div class="sec-body radmark-body">${radPrefixStripCombo(prefixF, stripF, true)}</div>
     </div>`;
     }
     if (g.id === "rad") {
-      const titleKeys = ["LASSO_PLOT_PATH"];
+      // SHAP 挂在 LASSO 标题行（画 LASSO 路径之后）；参数 SHAP_MAX_SAMPLES 仍在「高级分析」。
+      const titleKeys = ["LASSO_PLOT_PATH", "DO_SHAP"];
       const titleSet = new Set(titleKeys);
       const hasRad = !!pickExistingSheet(
         (S.values && S.values.RAD_SHEET) || "", workbookSheets(), ""
@@ -3399,14 +3447,14 @@ function renderForm() {
       }
       if (!hasRad) {
         const head = sectionHead("rad", g.title, "未用", "未指定组学 sheet，跳过 LASSO。列线图用临床变量。要做组学请回「数据预览」选择组学表。", titleKeys);
-        return `<div class="sec-block off${head.dim}" data-sec="rad">
+        return `<div class="sec-block off${head.cls}" data-sec="rad">
       ${head.html}
       <div class="sec-body rad-body"></div>
     </div>`;
       }
       if (!left.length && !titleKeys.length) return "";
       const head = sectionHead("rad", g.title, left.length, "", titleKeys);
-      return `<div class="sec-block${head.dim}" data-sec="rad">
+      return `<div class="sec-block${head.cls}" data-sec="rad">
       ${head.html}
       <div class="sec-body rad-body">
         <div class="rad-inputs">${left.map(renderField).join("")}</div>
@@ -3431,7 +3479,7 @@ function renderForm() {
         ? "单因素 / 多因素 Logistic p 筛组学并生成 RadScore；VIF ≥ 阈值（「开关」页）直接剔除候选。Firth 在标题行。打开则本趟不跑 LASSO。筛选后一律原始尺度 OLS（线性拟合开关已取消）。不重筛；验证模式跟随三个下拉。"
         : "未指定组学 sheet，跳过。要做组学请回「数据预览」选择组学表。";
       const head = sectionHead("radlog", g.title, hasRad ? left.length : "未用", hint, titleKeys);
-      return `<div class="sec-block${hasRad ? "" : " off"}${head.dim}" data-sec="radlog">
+      return `<div class="sec-block${hasRad ? "" : " off"}${head.cls}" data-sec="radlog">
       ${head.html}
       <div class="sec-body radlog-body">
         ${hasRad && left.length ? `<div class="rad-inputs">${left.map(renderField).join("")}</div>` : ""}
@@ -3446,7 +3494,7 @@ function renderForm() {
       const bools = vis.filter(f => f.widget === "bool");
       const rest = vis.filter(f => f.widget !== "bool");
       const head = sectionHead("fig", g.title, vis.length, "", titleKeys);
-      return `<div class="sec-block${head.dim}" data-sec="fig">
+      return `<div class="sec-block${head.cls}" data-sec="fig">
       ${head.html}
       <div class="sec-body fig-body">
         ${bools.length ? `<div class="sec-bools">${bools.map(renderField).join("")}</div>` : ""}
@@ -3472,7 +3520,7 @@ function renderForm() {
       }
       const html = rest.map(renderField).join("");
       const head = sectionHead(g.id, g.title, vis.length);
-      return `<div class="sec-block${head.dim}" data-sec="${esc(g.id)}">
+      return `<div class="sec-block${head.cls}" data-sec="${esc(g.id)}">
       ${head.html}
       <div class="sec-body ${esc(g.id)}-body">${html}</div>
     </div>`;
@@ -3498,7 +3546,7 @@ function renderForm() {
       const html = rest.map(renderPartialField).join("");
       const hint = "热图、相关表与偏相关共用同一组变量：预测因子=偏相关 X，参考变量=偏相关 Y；控制变量与方法只作用于偏相关。";
       const head = sectionHead("pcorr", g.title, vis.length, hint, titleKeys);
-      return `<div class="sec-block${head.dim}" data-sec="pcorr">
+      return `<div class="sec-block${head.cls}" data-sec="pcorr">
       ${head.html}
       <div class="sec-body pcorr-body">${html}</div>
     </div>`;
@@ -3514,7 +3562,7 @@ function renderForm() {
       const extra = vis.filter(f => !used.has(f.key));
       const hint = "当前结局的 ROC。KM、IPCW 与 Landmark 在下面同一行。";
       const head = sectionHead(g.id, g.title, vis.length, hint, titleKeys);
-      return `<div class="sec-block${head.dim}" data-sec="roc">
+      return `<div class="sec-block${head.cls}" data-sec="roc">
       ${head.html}
       <div class="sec-body roc-body">
         <div class="roc-row roc-row-1">${row1.map(renderField).join("")}</div>
@@ -3543,7 +3591,7 @@ function renderForm() {
       const off = (key) => switchOn(key) ? "" : " partial-off";
       const hint = "开关在标题行。同一行是时间、单位、状态、评估月和 Landmark 状态列。时间依赖性 ROC（IPCW）状态 1=事件，0=删失。Landmark 状态列复选，窗口月从列名读。";
       const head = sectionHead(g.id, g.title, vis.length, hint, titleKeys);
-      return `<div class="sec-block${head.dim}" data-sec="surv">
+      return `<div class="sec-block${head.cls}" data-sec="surv">
       ${head.html}
       <div class="sec-body surv-body">
         <div class="surv-row surv-line">
@@ -3571,16 +3619,17 @@ function renderForm() {
         : "相对旧模型的 NRI/IDI。切点、旧模型、新模型在同一行。";
       const head = sectionHead(g.id, g.title, left.length, hint);
       const bodyCls = g.id === "dca" ? "dca-body" : "nri-body";
-      return `<div class="sec-block${head.dim}" data-sec="${esc(g.id)}">
+      return `<div class="sec-block${head.cls}" data-sec="${esc(g.id)}">
       ${head.html}
       <div class="sec-body ${bodyCls}">${left.map(renderField).join("")}</div>
     </div>`;
     }
     if (g.id === "advanced") {
-      const vis = fields.filter(f => !isHiddenField(f));
+      // DO_SHAP 已画在「组学 / LASSO」标题行，这里只留它的参数与 DAG / 中介。
+      const vis = fields.filter(f => !isHiddenField(f) && f.key !== "DO_SHAP");
       if (!vis.length) return "";
       const byKey = new Map(vis.map(f => [f.key, f]));
-      const boolOrder = ["DO_DAG", "DO_SHAP", "DO_MEDIATION"];
+      const boolOrder = ["DO_DAG", "DO_MEDIATION"];
       const bools = [];
       for (const k of boolOrder) {
         const f = byKey.get(k);
@@ -3604,9 +3653,9 @@ function renderForm() {
         `<div class="mod-block"><div class="mod-block-lab">${esc(b.title)}</div>${b.fields.map(renderField).join("")}</div>`
       ).join("");
       const hint = "DAG、SHAP、中介分析。VIF 阈值与 Bootstrap 次数在「开关」。";
-      const titleKeys = ["DO_DAG", "DO_SHAP", "DO_MEDIATION"];
+      const titleKeys = ["DO_DAG", "DO_MEDIATION"];
       const head = sectionHead(g.id, g.title, vis.length, hint, titleKeys);
-      return `<div class="sec-block${head.dim}" data-sec="advanced">
+      return `<div class="sec-block${head.cls}" data-sec="advanced">
       ${head.html}
       <div class="sec-body adv-body">
         ${blockHtml ? `<div class="mod-blocks">${blockHtml}</div>` : ""}
@@ -3624,7 +3673,7 @@ function renderForm() {
       const restHtml = rest.map(renderField).join("");
       const hint = "列线图与校准曲线。";
       const head = sectionHead(g.id, g.title, vis.length + titleKeys.length, hint, titleKeys);
-      return `<div class="sec-block${head.dim}" data-sec="nomo">
+      return `<div class="sec-block${head.cls}" data-sec="nomo">
       ${head.html}
       <div class="sec-body nomo-body">
         ${bools.length ? `<div class="sec-bools">${bools.map(renderField).join("")}</div>` : ""}
@@ -3635,13 +3684,13 @@ function renderForm() {
     if (g.id === "exclude" || g.id === "valmode") {
       if (!parts.length) return "";
       const head = sectionHead(g.id, g.title, "");
-      return `<div class="sec-block${head.dim}" data-sec="${esc(g.id)}">
+      return `<div class="sec-block${head.cls}" data-sec="${esc(g.id)}">
       ${head.html}
       <div class="sec-body ${esc(g.id)}-body">${parts.join("")}</div>
     </div>`;
     }
     const head = sectionHead(g.id, g.title, parts.length);
-    return `<div class="sec-block${head.dim}" data-sec="${esc(g.id)}">
+    return `<div class="sec-block${head.cls}" data-sec="${esc(g.id)}">
       ${head.html}
       <div class="sec-body ${["nomo","roc","dca","nri","corr","advanced","rad","surv"].includes(g.id) ? "bools-wrap" : ""}">${parts.join("")}</div>
     </div>`;
@@ -5214,7 +5263,19 @@ function bindField(el) {
       setFieldValue(key, el.checked);
       markDirty();
       const block = el.closest(".sec-block");
-      if (block && el.closest(".mod-sw")) block.classList.toggle("mod-off", !el.checked);
+      if (block) {
+        const sec = block.getAttribute("data-sec") || "";
+        // 模块开关（或标题行里的模块状态开关，如 DO_SURVIVAL）：折叠跟着走；置灰只跟标题栏模块开关。
+        const isModSw = !!el.closest(".mod-sw");
+        if (isModSw || (sec && key === sectionStateKey(sec))) {
+          if (isModSw) block.classList.toggle("mod-off", !el.checked);
+          block.classList.toggle("off", !el.checked);
+          if (sec) {
+            if (!S.secFoldOpen) S.secFoldOpen = {};
+            S.secFoldOpen[sec] = !!el.checked;
+          }
+        }
+      }
       const gate = block && block.querySelector(`[data-gate="${key}"]`);
       if (gate) gate.classList.toggle("partial-off", !el.checked);
       if (key === "DO_PARTIAL") syncPartialGates();
