@@ -868,13 +868,14 @@ def phase_advanced(ctx: PipelineContext) -> Optional[Dict[str, Any]]:
     return advanced_info
 
 def _agreement_needed_columns() -> set:
-    """读者一致性要用的列：金标准 + id 列 + 各圈的读者列。"""
+    """读者一致性要用的列：金标准 + 各圈的读者列。
+
+    不含 AGREEMENT_ID_COL：那只是排除名单 / 子集的行标识，run_reader_agreement
+    自己会回退到 CLIN_ID_COL；列进 needed 反而会让整套还原因「表里没这列」失败。
+    """
     from modules.stats.reader_agreement import normalize_circles
 
     needed = {str(getattr(cfg, "AGREEMENT_GOLD_COL", "Pathology") or "Pathology").strip()}
-    id_col = str(getattr(cfg, "AGREEMENT_ID_COL", "") or "").strip()
-    if id_col:
-        needed.add(id_col)
     for circle in normalize_circles():
         gold = str(circle.get("gold_col") or "").strip()
         if gold:
@@ -1118,7 +1119,7 @@ def _run_subgroup_eval(
                     ml_dca["RadScore"] = p_r
                 if p_comb is not None:
                     ml_dca["Combined"] = p_comb
-                ml_dca = add_dca(ml_dca, sub.clin)
+                ml_dca = add_dca(ml_dca, _analysis_clin(sub))
                 if getattr(cfg, "DO_CALIBRATION", False) and p_comb is not None:
                     plot_calibration(
                         p_comb, sub.label,
@@ -1259,7 +1260,7 @@ def _run_external_eval(
                 ml_dca["RadScore"] = p_r
             if p_comb is not None:
                 ml_dca["Combined"] = p_comb
-            ml_dca = add_dca(ml_dca, layer.clin)
+            ml_dca = add_dca(ml_dca, _analysis_clin(layer))
             if getattr(cfg, "DO_CALIBRATION", False) and p_comb is not None:
                 plot_calibration(
                     p_comb, layer.label,
@@ -1595,6 +1596,26 @@ def _refit_val_scores(cc, layer, rad_res_layer):
     return p_c, p_r, p_comb, rs
 
 
+def _analysis_clin(layer) -> Any:
+    """本层建模帧 + 被 SKIP 掉、但配置点名的对照列（ROC / NRI·IDI / DCA 自选列）。
+
+    阅片 / 病理这类列常在 SKIP_CLIN_FEATURES 里（不进模型），但分析要按列名取；
+    它们由 load_data 存在 layer.pre_skip_clin（行对齐）。列名重叠时以建模帧为准。
+    """
+    clin = getattr(layer, "clin", None)
+    if clin is None:
+        return clin
+    extra = getattr(layer, "pre_skip_clin", None)
+    if extra is None or not len(getattr(extra, "columns", [])):
+        return clin
+    add = [c for c in extra.columns if c not in clin.columns]
+    if not add:
+        return clin
+    return pd.concat(
+        [clin.reset_index(drop=True), extra[add].reset_index(drop=True)], axis=1
+    )
+
+
 def _add_reader_to_dca(ml_dca: Dict, clin_df: pd.DataFrame) -> Dict:
     """按 DCA_CURVES 收曲线；未列出的临床列也可从 clin 补。"""
     wanted = [str(x).strip() for x in (getattr(cfg, "DCA_CURVES", None) or []) if str(x).strip()]
@@ -1906,7 +1927,7 @@ def _combined_train_eval(cc):
             ml_tr_dca[_cname] = _p
     if p_comb_tr is not None:
         ml_tr_dca[cc.primary_comb] = p_comb_tr
-    ml_tr_dca = _add_reader_to_dca(ml_tr_dca, data.train.clin)
+    ml_tr_dca = _add_reader_to_dca(ml_tr_dca, _analysis_clin(data.train))
     cal_prob = p_comb_tr if cc.has_rs else p_clin_tr
     cal_name = "Combined" if cc.has_rs and p_comb_tr is not None else "Clinical"
     if getattr(cfg, "DO_CALIBRATION", False) and cal_prob is not None:
@@ -1962,7 +1983,7 @@ def _combined_validate(cc):
             ml_dca["RadScore"] = p_r
         if p_comb is not None:
             ml_dca["Combined"] = p_comb
-        ml_dca = _add_reader_to_dca(ml_dca, layer.clin)
+        ml_dca = _add_reader_to_dca(ml_dca, _analysis_clin(layer))
         if getattr(cfg, "DO_CALIBRATION", False) and p_comb is not None:
             plot_calibration(
                 p_comb, layer.label,
@@ -2087,7 +2108,9 @@ def _combined_nri(cc):
                         apparent=apparent, layer=layer_name,
                     )
                 else:
-                    frame_clin = nri_layer.clin if use_test else data.train.clin
+                    # 自选列（如阅片列）可能在 SKIP_CLIN_FEATURES 里：建模帧没有，从本层的
+                    # pre_skip_clin 补回来，NRI/IDI 才认这些列名。
+                    frame_clin = _analysis_clin(nri_layer if use_test else data.train)
                     frame_rad = (
                         res_test["rad"].radscore if use_test else res_train["rad"].radscore
                     )

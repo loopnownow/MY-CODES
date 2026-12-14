@@ -66,7 +66,13 @@ def test_set_outcome_quiet_when_no_subgroup_configured(tmp_path, monkeypatch, ca
     assert "SUBGROUP_COL" not in capsys.readouterr().out
 
 
-def test_agreement_needed_columns_includes_gold_id_and_readers(monkeypatch):
+def test_agreement_needed_columns_covers_gold_and_readers(monkeypatch):
+    """金标准 + 读者列要能从 cox_clin 还原；id 列不进 needed。
+
+    2026-12-14：原来 id 列也进 needed，而 collect_cox_frame_columns 从不收它 ——
+    只要表里没有这列（如皮肤项目留下的 "files"），整套还原就整体失败，一致性分析
+    整块跑不起来（yt_RDL_DD 实测）。run_reader_agreement 自己会回退 CLIN_ID_COL。
+    """
     circles = [{"name": "A_vs_gold", "reader_cols": ["Reader_A", "Reader_B"]}]
     monkeypatch.setattr(cfg, "AGREEMENT_GOLD_COL", "Pathology", raising=False)
     monkeypatch.setattr(cfg, "AGREEMENT_ID_COL", "CaseID", raising=False)
@@ -74,7 +80,8 @@ def test_agreement_needed_columns_includes_gold_id_and_readers(monkeypatch):
 
     needed = _agreement_needed_columns()
 
-    assert {"Pathology", "CaseID", "Reader_A", "Reader_B"} <= needed
+    assert {"Pathology", "Reader_A", "Reader_B"} <= needed
+    assert "CaseID" not in needed
 
 
 def test_restore_agreement_frame_falls_back_to_cox_clin():

@@ -54,6 +54,9 @@ class DataLayer:
     event: Optional[np.ndarray] = None
     # 模态块：块名（工作表名）-> 特征表（含 Name 列）。空 = 旧的单块模式。
     blocks: Dict[str, pd.DataFrame] = field(default_factory=dict)
+    # 被 SKIP_CLIN_FEATURES 丢掉、但配置点名的对照列（FORCE_CLIN_FOR_ROC / NRI_MODEL_* /
+    # DCA_CURVES 等）。与本层行对齐；列名与 clin 不重叠（重叠的以 clin 为准）。
+    pre_skip_clin: Optional[pd.DataFrame] = None
 
 
 @dataclass
@@ -696,7 +699,31 @@ def collect_cox_frame_columns() -> List[str]:
         _add(circle.get("gold_col"))
         for reader in list(circle.get("reader_cols") or []):
             _add(reader)
+    # 自选对照列（ROC / NRI·IDI / DCA 按列名取）：它们常在 SKIP_CLIN_FEATURES 里
+    # （不进模型），但仍要能在这些分析里按名字取到。
+    for c in list(getattr(cfg, "FORCE_CLIN_FOR_ROC", None) or []):
+        _add(c)
+    for c in list(getattr(cfg, "DCA_CURVES", None) or []):
+        _add(c)
+    for key in ("NRI_MODEL_OLD", "NRI_MODEL_NEW"):
+        for c in list(getattr(cfg, key, None) or []):
+            _add(c)
+    _add(getattr(cfg, "READER_COMPARE_COL", ""))
     return out
+
+
+def pre_skip_extra_frame(cox_clin: Optional[pd.DataFrame],
+                         model_clin: Optional[pd.DataFrame]) -> pd.DataFrame:
+    """cox_clin 里被建模帧丢掉的那几列（自选对照列），行与建模帧对齐。
+
+    返回空表（0 列）表示没有这种列。调用方按行号切片给各层用。
+    """
+    if cox_clin is None or model_clin is None:
+        return pd.DataFrame()
+    add = [c for c in cox_clin.columns if c not in model_clin.columns]
+    if not add:
+        return cox_clin.iloc[:, :0].reset_index(drop=True)
+    return cox_clin[add].reset_index(drop=True)
 
 
 def build_cox_clin_frame(
@@ -3143,6 +3170,12 @@ def load_data(file: Optional[str] = None, ratio: Optional[float] = None,
     extra_cox = [c for c in cox_clin.columns if c not in clin.columns]
     if extra_cox:
         print(f"  Cox frame extra cols (kept despite SKIP): {', '.join(extra_cox)}")
+    # 各层也带上这些列（行对齐）：ROC / NRI·IDI / DCA 按列名取自选对照列时要用。
+    pre_skip_all = pre_skip_extra_frame(cox_clin, clin)
+    if len(pre_skip_all.columns):
+        all_data.pre_skip_clin = pre_skip_all
+        train.pre_skip_clin = pre_skip_all.iloc[train_idx].reset_index(drop=True)
+        test.pre_skip_clin = pre_skip_all.iloc[test_idx].reset_index(drop=True)
 
     return SplitData(
         all=all_data, train=train, test=test,
@@ -3182,6 +3215,12 @@ def slice_layer(layer: DataLayer, mask) -> DataLayer:
             for k, v in raw_blocks.items()
         }
 
+    def _pre_sub():
+        raw_pre = getattr(layer, "pre_skip_clin", None)
+        if raw_pre is None:
+            return None
+        return raw_pre.reset_index(drop=True).iloc[idx].reset_index(drop=True)
+
     if len(idx) == 0:
         rad = layer.rad.iloc[0:0].reset_index(drop=True)
         clin = layer.clin.iloc[0:0].reset_index(drop=True)
@@ -3195,6 +3234,7 @@ def slice_layer(layer: DataLayer, mask) -> DataLayer:
             ipcw=_slice_ipcw(getattr(layer, "ipcw", None), idx),
             event=ev,
             blocks=_blocks_sub(),
+            pre_skip_clin=_pre_sub(),
         )
     rad = layer.rad
     if rad is None or rad.empty:
@@ -3215,4 +3255,5 @@ def slice_layer(layer: DataLayer, mask) -> DataLayer:
         ipcw=_slice_ipcw(getattr(layer, "ipcw", None), idx),
         event=ev,
         blocks=_blocks_sub(),
+        pre_skip_clin=_pre_sub(),
     )

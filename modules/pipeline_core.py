@@ -240,6 +240,16 @@ def resolve_model_frame(
         parts.append(pd.Series(a, name=name))
         used.add(name)
 
+    def _add_numeric_col(name: str, series) -> None:
+        """临床列按数值取。整列都转不出数（文字/阅片列没写 0/1）就响亮报错，不喂 NaN。"""
+        arr = pd.to_numeric(series, errors="coerce").to_numpy(dtype=float)
+        if not np.isfinite(arr).any():
+            raise ValueError(
+                f"{side_name}: '{name}' 取不到数值 —— 文字 / 阅片列先在"
+                "「文本编码 → 阅片列方向」写 0/1（或不要放进 SKIP_CLIN_FEATURES）"
+            )
+        _add_col(name, arr)
+
     def _rad_vector():
         """组学分数向量：显式 radscore 优先；否则用 score_payload 里唯一一份。
 
@@ -277,9 +287,9 @@ def resolve_model_frame(
             cmap = { _token(c): c for c in clin_df.columns }
             if t in cmap:
                 c = cmap[t]
-                _add_col(c, pd.to_numeric(clin_df[c], errors="coerce"))
+                _add_numeric_col(c, clin_df[c])
             elif item in clin_df.columns:
-                _add_col(item, pd.to_numeric(clin_df[item], errors="coerce"))
+                _add_numeric_col(item, clin_df[item])
             else:
                 # 组学分数名或其展示名（单特征块用特征名显示，如 Eccentricity_index）
                 payload = score_payload if isinstance(score_payload, dict) else {}
@@ -305,9 +315,10 @@ def resolve_model_frame(
 
 
 def _vectors_for_roc_names(layer, names) -> Dict[str, np.ndarray]:
-    """按名单取数值列。临床表优先，没有则用组学表。长度须与该层 label 一致。"""
+    """按名单取数值列。临床表优先，其次组学表，最后被 SKIP 掉的对照列。长度须与该层 label 一致。"""
     clin = getattr(layer, "clin", None)
     rad = getattr(layer, "rad", None)
+    pre = getattr(layer, "pre_skip_clin", None)
     label = getattr(layer, "label", None)
     n = None if label is None else len(np.asarray(label))
     out: Dict[str, np.ndarray] = {}
@@ -320,10 +331,19 @@ def _vectors_for_roc_names(layer, names) -> Dict[str, np.ndarray]:
             src = clin[name]
         elif rad is not None and name in rad.columns:
             src = rad[name]
+        elif pre is not None and name in pre.columns:
+            src = pre[name]
         if src is None:
             continue
         vec = pd.to_numeric(src, errors="coerce").to_numpy()
         if n is not None and len(vec) != n:
+            continue
+        if not np.isfinite(vec).any():
+            print(
+                f"  ⚠ 列 {name!r} 取不到数值 — 跳过"
+                "（阅片/文字列先在「文本编码 → 阅片列方向」写 0/1）",
+                flush=True,
+            )
             continue
         out[name] = vec
     return out
