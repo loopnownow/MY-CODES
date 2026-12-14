@@ -2686,7 +2686,16 @@ async function pickMainDataFile() {
   if (!inp) return;
   inp.value = rel;
   inp.dataset.dirty = "1";
-  await refreshDataPane();
+  // 换主数据必须把新文件同步进隐藏的 #data（payload / preview / run / 保存配置都读它），
+  // 再整页重载：loadDataModule() → collectIoModule() + loadAll()，重建 schema、结局页、组别与配色卡。
+  await loadDataModule();
+  // URL 上的 data 是刷新后的真源：不跟着改，F5 会由 applyUrlLock 把主数据拉回旧文件。
+  try {
+    const u = new URL(location.href);
+    u.searchParams.set("data", String(rel).split(/[/\\]/).pop() || rel);
+    history.replaceState(null, "", u);
+  } catch (e) {}
+  renderDataPane();
 }
 
 function bindExtRowEvents() {
