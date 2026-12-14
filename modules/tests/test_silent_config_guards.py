@@ -2,9 +2,12 @@
 from __future__ import annotations
 
 import pandas as pd
+import pytest
 
 from modules import config as cfg
 from modules.pipeline_phases import _agreement_needed_columns, _restore_agreement_frame
+from modules.stats import data_io as dio
+from modules.stats import reader_agreement as ra
 
 
 def _reset_outcome_base(monkeypatch) -> None:
@@ -118,3 +121,62 @@ def test_restore_agreement_frame_is_all_or_nothing():
     assert frame is clin
     assert restored == []
     assert unresolved == ["Pathology", "Reader_X"]
+
+
+def test_cox_frame_carries_the_row_identity(monkeypatch):
+    """缺列还原会整体切到 cox_clin；一致性模块还要一个 id 列，所以 id 也要跟着上帧。
+
+    2026-12-14：yt_RDL_DD 原先报 `id column 'files' not in clin (...)` ——
+    还原后的帧里既没有 "files"，也没有退路 CLIN_ID_COL。
+    """
+    monkeypatch.setattr(cfg, "AGREEMENT_ID_COL", "files", raising=False)
+    monkeypatch.setattr(cfg, "CLIN_ID_COL", "Patient_ID", raising=False)
+
+    cols = dio.collect_cox_frame_columns()
+
+    assert "files" in cols          # 表里有就用它
+    assert "Patient_ID" in cols     # 没它就回退这个
+
+
+def _agree_clin():
+    return pd.DataFrame({
+        "Reader_A": ["D", "W", "D", "W"],
+        "Reader_B": ["D", "W", "W", "W"],
+        "Pathology": ["D", "W", "D", "W"],
+    })
+
+
+def test_agreement_runs_without_an_id_column_when_circles_need_none(monkeypatch, capsys):
+    """圈既没有排除旗标也没有子集：帧里没有 id 列也能跑，用位置号对齐。"""
+    monkeypatch.setattr(ra.cfg, "AGREEMENT_ID_COL", "files", raising=False)
+    monkeypatch.setattr(ra.cfg, "CLIN_ID_COL", "Patient_ID", raising=False)
+    monkeypatch.setattr(ra.cfg, "AGREEMENT_CATEGORY_ORDER", ["D", "W"], raising=False)
+
+    info = ra.run_reader_agreement(
+        _agree_clin(),
+        circles=[{"name": "c1", "gold_col": "Pathology", "reader_cols": ["Reader_A"]}],
+        n_boot=0,
+        load_exclusion=False,
+    )
+
+    assert info["id_col"] == "_row_id"
+    assert info["circles"]["c1"]["readers"]["Reader_A"]["n"] == 4
+    assert "位置号对齐" in capsys.readouterr().out
+
+
+def test_agreement_still_shouts_when_row_identity_is_needed(monkeypatch):
+    """有排除旗标 / 子集时行标识是真身份：缺了必须报错，不许拿位置号顶替。"""
+    monkeypatch.setattr(ra.cfg, "AGREEMENT_ID_COL", "files", raising=False)
+    monkeypatch.setattr(ra.cfg, "CLIN_ID_COL", "Patient_ID", raising=False)
+    monkeypatch.setattr(ra.cfg, "AGREEMENT_CATEGORY_ORDER", ["D", "W"], raising=False)
+
+    with pytest.raises(ValueError, match="id column"):
+        ra.run_reader_agreement(
+            _agree_clin(),
+            circles=[{
+                "name": "c1", "gold_col": "Pathology", "reader_cols": ["Reader_A"],
+                "exclude_flag_col": "exclude_c1",
+            }],
+            n_boot=0,
+            load_exclusion=False,
+        )

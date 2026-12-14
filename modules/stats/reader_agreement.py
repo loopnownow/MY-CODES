@@ -937,10 +937,23 @@ def run_reader_agreement(
         fallback = str(getattr(cfg, "CLIN_ID_COL", "Patient_ID") or "Patient_ID")
         if fallback in clin.columns:
             idc = fallback
-        else:
+        elif any(
+            (c.get("exclude_flag_col") or c.get("subsets")) for c in circles_n
+        ):
+            # 有排除旗标 / 子集时行标识是真身份，缺了不能猜。
             raise ValueError(
                 f"reader_agreement: id column {idc!r} not in clin "
                 f"(columns include {list(clin.columns)[:12]}…)"
+            )
+        else:
+            # 圈既没有排除旗标也没有子集：id 只用于对齐位置，位置号就够（不猜身份）。
+            clin = clin.copy()
+            idc = "_row_id"
+            clin[idc] = np.arange(len(clin), dtype=int)
+            print(
+                "  reader_agreement: 帧里没有 id 列（AGREEMENT_ID_COL / CLIN_ID_COL "
+                "都不在）；各圈不用排除旗标与子集，改用位置号对齐。",
+                flush=True,
             )
 
     excl = exclusion

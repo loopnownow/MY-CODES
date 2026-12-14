@@ -699,6 +699,10 @@ def collect_cox_frame_columns() -> List[str]:
         _add(circle.get("gold_col"))
         for reader in list(circle.get("reader_cols") or []):
             _add(reader)
+    # 行标识：缺列时一致性还原因而整体切到 cox_clin，模块仍要一个 id 列
+    # （AGREEMENT_ID_COL 不在表里时它回退 CLIN_ID_COL；两者都不在帧里就报错）。
+    _add(getattr(cfg, "AGREEMENT_ID_COL", ""))
+    _add(_cfg_col("CLIN_ID_COL", "PatientID"))
     # 自选对照列（ROC / NRI·IDI / DCA 按列名取）：它们常在 SKIP_CLIN_FEATURES 里
     # （不进模型），但仍要能在这些分析里按名字取到。
     for c in list(getattr(cfg, "FORCE_CLIN_FOR_ROC", None) or []):
