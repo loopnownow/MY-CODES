@@ -2801,7 +2801,7 @@ def _partial_html(assoc: Optional[dict]) -> str:
 
 
 def _agreement_section_html(agreement: Optional[Dict[str, Any]]) -> str:
-    """Multiclass reader/model vs pathology agreement block."""
+    """Multiclass reader/model agreement block（口径按实际 gold_col 渲染）。"""
     if not agreement or not agreement.get("enabled"):
         return ""
     circles = agreement.get("circles") or {}
@@ -2840,11 +2840,12 @@ def _agreement_section_html(agreement: Optional[Dict[str, Any]]) -> str:
     summary = tables.get("summary")
     if summary is not None and not summary.empty:
         parts.append("<h3>Accuracy and kappa</h3>")
+        gold_scope = str(agreement.get("gold_scope") or "").strip() or "vs pathology"
         parts.append(
             df_to_html(
                 summary,
                 "reader-agreement-summary",
-                caption="Reader/model agreement vs pathology",
+                caption=f"Reader/model agreement {gold_scope}",
             )
         )
     paired = tables.get("paired")
@@ -2864,16 +2865,20 @@ def _agreement_section_html(agreement: Optional[Dict[str, Any]]) -> str:
     recall = tables.get("recall")
     if recall is not None and not recall.empty:
         parts.append("<h3>Per-class recall</h3>")
+        recall_classes = {str(c) for c in recall.get("class", [])}
+        recall_notes = []
+        if "Other" in recall_classes:
+            recall_notes.append("Other is not a homogeneous disease.")
+        recall_notes.append(
+            "Classes marked descriptive_only (n_true ≤ AGREEMENT_DESCRIPTIVE_MAX_N) "
+            "are descriptive only."
+        )
         parts.append(
             df_to_html(
                 recall,
                 "reader-agreement-recall",
                 caption="Per-class recall",
-                footnote=(
-                    "Other is not a homogeneous disease. "
-                    "Classes marked descriptive_only (e.g. MM with very small n) "
-                    "are descriptive only."
-                ),
+                footnote=" ".join(recall_notes),
             )
         )
 

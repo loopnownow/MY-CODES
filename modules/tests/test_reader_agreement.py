@@ -283,3 +283,103 @@ def test_summary_tables_for_html():
     assert not tables["summary"].empty
     assert {"circle", "reader", "n", "accuracy", "kappa"} <= set(tables["summary"].columns)
     assert not tables["recall"].empty
+
+
+def test_empty_category_order_uses_only_observed_classes(monkeypatch):
+    """类别顺序留空 = 只按数据里出现的类别摆矩阵。
+
+    2026-12-14：以前留空会回退皮肤项目的七类（SCC/BCC/MM/AK/SK/CN/Other），
+    别的项目报告里因此多出一整套空类别（还会连带出 "Abbreviations: SCC…"）。
+    """
+    monkeypatch.setattr(ra.cfg, "AGREEMENT_CATEGORY_ORDER", [], raising=False)
+    assert ra.default_category_order() == []
+
+    m = ra.compute_reader_metrics(
+        ["Well-differentiated", "Dedifferentiated"],
+        ["Well-differentiated", "Dedifferentiated"],
+        labels=ra.default_category_order(),
+        n_boot=0,
+    )
+    assert m["confusion_labels"] == ["Well-differentiated", "Dedifferentiated"]
+    assert "SCC" not in m["confusion_labels"]
+    assert "MM" not in m["confusion_labels"]
+
+
+def test_empty_descriptive_classes_marks_nothing(monkeypatch):
+    """显式空列表 = 一个「仅描述类」都不标；写进去才生效。"""
+    monkeypatch.setattr(ra.cfg, "AGREEMENT_DESCRIPTIVE_CLASSES", [], raising=False)
+    circles = ra.normalize_circles([{"name": "c1", "reader_cols": ["Reader_A"]}])
+    assert circles[0]["descriptive_classes"] == []
+
+    kwargs = {"n_boot": 0, "labels": ["MM", "Other"]}
+    off = ra.compute_reader_metrics(
+        ["MM", "Other"], ["MM", "Other"],
+        descriptive_classes=circles[0]["descriptive_classes"], **kwargs,
+    )
+    assert off["descriptive_only"] == {}
+    on = ra.compute_reader_metrics(
+        ["MM", "Other"], ["MM", "Other"], descriptive_classes=["MM"], **kwargs,
+    )
+    assert "MM" in on["descriptive_only"]
+
+
+def test_circle_level_empty_descriptive_list_wins(monkeypatch):
+    """圈里写明空列表就不标；没写的圈才用全局设置。"""
+    monkeypatch.setattr(ra.cfg, "AGREEMENT_DESCRIPTIVE_CLASSES", ["MM"], raising=False)
+    circles = ra.normalize_circles([
+        {"name": "c1", "reader_cols": ["Reader_A"], "descriptive_classes": []},
+        {"name": "c2", "reader_cols": ["Reader_A"]},
+    ])
+    assert circles[0]["descriptive_classes"] == []
+    assert circles[1]["descriptive_classes"] == ["MM"]
+
+
+def test_gold_scope_label_reads_the_actual_gold():
+    """κ 对着谁算：圈里拿读者列当金标准 → reader-vs-reader；否则 vs 列名。"""
+    assert ra.gold_scope_label(
+        [{"gold_col": "Reader_without_nomo", "reader_cols": ["Reader_with_nomo"]}]
+    ) == "reader-vs-reader"
+    assert ra.gold_scope_label(
+        [{"gold_col": "Pathology", "reader_cols": ["Reader_A", "Reader_B"]}]
+    ) == "vs Pathology"
+    assert ra.gold_scope_label([]) == "vs pathology"
+
+
+def test_kappa_ci_is_reported_and_deterministic():
+    """κ 也有 95% CI（同 seed 可复现；n_boot=0 时给 NaN，不是 0）。"""
+    yt = ["D", "W", "D", "W", "D", "W", "D", "W"]
+    yp = ["D", "W", "W", "W", "D", "W", "D", "D"]
+    first = ra.compute_reader_metrics(yt, yp, labels=["D", "W"], n_boot=200, seed=6)
+    again = ra.compute_reader_metrics(yt, yp, labels=["D", "W"], n_boot=200, seed=6)
+
+    assert first["kappa_ci_low"] == again["kappa_ci_low"]
+    assert first["kappa_ci_high"] == again["kappa_ci_high"]
+    assert first["kappa_ci_low"] < first["kappa_ci_high"]
+
+    off = ra.compute_reader_metrics(yt, yp, labels=["D", "W"], n_boot=0)
+    assert pd.isna(off["kappa_ci_low"]) and pd.isna(off["kappa_ci_high"])
+
+
+def test_summary_tables_carry_kappa_ci_and_gold(monkeypatch):
+    monkeypatch.setattr(ra.cfg, "AGREEMENT_CATEGORY_ORDER", ["D", "W"], raising=False)
+    clin = pd.DataFrame({
+        "Reader_A": ["D", "W", "D", "W"],
+        "Reader_B": ["D", "W", "W", "W"],
+        "Pathology": ["D", "W", "D", "W"],
+    })
+    info = ra.run_reader_agreement(
+        clin,
+        circles=[{"name": "c1", "gold_col": "Pathology", "reader_cols": ["Reader_A"]}],
+        id_col="files",
+        n_boot=50,
+        seed=6,
+        load_exclusion=False,
+    )
+
+    assert info["gold_scope"] == "vs Pathology"
+    assert "vs Pathology" in info["methods_note"]
+    summary = ra.agreement_summary_tables(info)["summary"]
+    assert {"kappa_ci_low", "kappa_ci_high", "gold_col"} <= set(summary.columns)
+    row = summary.iloc[0]
+    assert row["gold_col"] == "Pathology"
+    assert not pd.isna(row["kappa_ci_low"])

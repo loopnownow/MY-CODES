@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
+import warnings as _warnings
 
 import numpy as np
 import pandas as pd
@@ -108,11 +109,60 @@ def _resolve_seed(seed: Optional[int] = None) -> int:
 
 
 def default_category_order() -> List[str]:
+    """类别顺序 = AGREEMENT_CATEGORY_ORDER。**留空 = 按数据里实际出现的类别**，不预设任何类。
+
+    历史：留空时回退皮肤项目的七类（SCC/BCC/MM/AK/SK/CN/Other），别的项目报告里因此
+    多出一整套空类别，还会连带出现 "Abbreviations: SCC…" 这类注（2026-12-14 去掉）。
+    """
     raw = getattr(cfg, "AGREEMENT_CATEGORY_ORDER", None)
-    order = _as_str_list(raw)
-    if order:
-        return order
-    return ["SCC", "BCC", "MM", "AK", "SK", "CN", "Other"]
+    return _as_str_list(raw)
+
+
+def descriptive_classes_for(item: dict) -> List[str]:
+    """圈级 / 全局的「仅描述类」。显式空列表 = 一个都不标。
+
+    历史：空列表被当成「用 MM」，皮肤项目的默认漏到所有项目（2026-12-14 去掉）。
+    """
+    if item.get("descriptive_classes") is not None:
+        return _as_str_list(item.get("descriptive_classes"))
+    return _as_str_list(getattr(cfg, "AGREEMENT_DESCRIPTIVE_CLASSES", None))
+
+
+def gold_scope_label(circles: Optional[Sequence[Dict[str, Any]]],
+                     default_gold: str = "") -> str:
+    """报告口径：这个 κ 是「对着谁」算的。
+
+    金标准本身是读者列（圈内 / READER_COLS / FORCE_CLIN_FOR_ROC / 名字以 reader 开头，
+    如 AGREEMENT_GOLD_COL="Reader_without_nomo"）→ ``reader-vs-reader``；否则
+    ``vs <金标准列>``。Cohen's kappa 对称：A 当金标准、B 当读者 与反过来数值一样，
+    这里只是把文案写对，不写 "vs pathology"。多个圈口径不同就并列。
+    """
+    reader_pool = {
+        str(x).strip()
+        for x in (
+            list(getattr(cfg, "READER_COLS", None) or [])
+            + list(getattr(cfg, "FORCE_CLIN_FOR_ROC", None) or [])
+        )
+        if str(x).strip()
+    }
+    for c in circles or []:
+        reader_pool.update(str(r).strip() for r in ((c or {}).get("reader_cols") or []))
+
+    def _is_reader(col: str) -> bool:
+        s = str(col).strip()
+        return bool(s) and (s in reader_pool or s.lower().startswith("reader"))
+
+    labels: List[str] = []
+    for c in circles or []:
+        gold = str((c or {}).get("gold_col") or default_gold or "").strip()
+        if gold and _is_reader(gold):
+            labels.append("reader-vs-reader")
+        elif gold:
+            labels.append(f"vs {gold}")
+    uniq = list(dict.fromkeys(labels))
+    if not uniq:
+        return "vs pathology"
+    return uniq[0] if len(uniq) == 1 else " / ".join(uniq[:3])
 
 
 def default_exclude_row() -> List[str]:
@@ -197,11 +247,7 @@ def normalize_circles(raw: Any = None) -> List[Dict[str, Any]]:
                 "paired": bool(paired),
                 "subsets": subsets,
                 "notes": str(item.get("notes") or ""),
-                "descriptive_classes": _as_str_list(
-                    item.get("descriptive_classes")
-                )
-                or _as_str_list(getattr(cfg, "AGREEMENT_DESCRIPTIVE_CLASSES", None))
-                or ["MM"],
+                "descriptive_classes": descriptive_classes_for(item),
             }
         )
     return out
@@ -459,6 +505,44 @@ def _bootstrap_accuracy_ci(
     return acc, float(lo), float(hi)
 
 
+def _bootstrap_kappa_ci(
+    y_true: np.ndarray,
+    y_pred: np.ndarray,
+    *,
+    labels: Sequence[str],
+    weights: Optional[str],
+    n_boot: int,
+    seed: int,
+) -> Tuple[float, float]:
+    """Cohen's kappa 的百分位自助 95% CI（与 accuracy CI 同款重采样、同 seed）。
+
+    重采样后只剩一个类别时 kappa 无法计算 → 记为 NaN 并排除，不吃掉整个 CI。
+    """
+    yt = np.asarray(y_true)
+    yp = np.asarray(y_pred)
+    n = len(yt)
+    if n_boot <= 0 or n < 2:
+        return float("nan"), float("nan")
+    rng = np.random.default_rng(seed)
+    boots = np.empty(n_boot, dtype=float)
+    with _warnings.catch_warnings():
+        # 退化重采样（只剩一个类别）会让 sklearn 打除零警告；这里按 NaN 处理，不打扰日志。
+        _warnings.simplefilter("ignore", RuntimeWarning)
+        for i in range(n_boot):
+            idx = rng.integers(0, n, size=n)
+            try:
+                boots[i] = float(
+                    cohen_kappa_score(yt[idx], yp[idx], labels=list(labels), weights=weights)
+                )
+            except Exception:
+                boots[i] = float("nan")
+    finite = boots[np.isfinite(boots)]
+    if not len(finite):
+        return float("nan"), float("nan")
+    lo, hi = np.percentile(finite, [2.5, 97.5])
+    return float(lo), float(hi)
+
+
 def _kappa_weights() -> Optional[str]:
     raw = getattr(cfg, "AGREEMENT_KAPPA_WEIGHTS", None)
     if raw is None or raw is False:
@@ -561,6 +645,8 @@ def compute_reader_metrics(
             "accuracy_ci_low": float("nan"),
             "accuracy_ci_high": float("nan"),
             "kappa": float("nan"),
+            "kappa_ci_low": float("nan"),
+            "kappa_ci_high": float("nan"),
             "kappa_weighted": bool(weights),
             "kappa_weights": weights,
             "recall_by_class": {},
@@ -586,6 +672,9 @@ def compute_reader_metrics(
         )
     except Exception:
         kappa = float("nan")
+    kappa_lo, kappa_hi = _bootstrap_kappa_ci(
+        yt, yp, labels=present, weights=weights, n_boot=n_boot_i, seed=seed_i,
+    )
 
     cm = confusion_matrix(yt, yp, labels=present)
     recalls = recall_score(
@@ -593,7 +682,7 @@ def compute_reader_metrics(
     )
     recall_map = {lab: float(r) for lab, r in zip(present, recalls)}
 
-    desc_set = set(_as_str_list(descriptive_classes) or ["MM"])
+    desc_set = set(_as_str_list(descriptive_classes))
     max_n = int(getattr(cfg, "AGREEMENT_DESCRIPTIVE_MAX_N", 4) or 4)
     descriptive_only: Dict[str, Any] = {}
     for lab in desc_set:
@@ -625,6 +714,8 @@ def compute_reader_metrics(
         "accuracy_ci_low": lo,
         "accuracy_ci_high": hi,
         "kappa": kappa,
+        "kappa_ci_low": kappa_lo,
+        "kappa_ci_high": kappa_hi,
         "kappa_weighted": bool(weights),
         "kappa_weights": weights,
         "recall_by_class": recall_map,
@@ -726,7 +817,7 @@ def run_circle(
     readers = list(circle["reader_cols"])
     gold = str(circle["gold_col"])
     drop_out = bool(circle.get("drop_gold_outside_order", False))
-    desc = circle.get("descriptive_classes") or ["MM"]
+    desc = _as_str_list(circle.get("descriptive_classes"))
 
     reader_results: Dict[str, Any] = {}
     for rcol in readers:
@@ -995,18 +1086,22 @@ def run_reader_agreement(
         "bootstrap_n": _resolve_n_boot(n_boot),
         "kappa_weights": _kappa_weights(),
         "category_order": default_category_order(),
+        "gold_scope": gold_scope_label(
+            circles_n, str(getattr(cfg, "AGREEMENT_GOLD_COL", "") or "")
+        ),
         "circles": results,
         "circle_n": ns,
         "shared_cohort_intersection_used": False,
         "pending_note": pending,
         "warnings": [],
         "methods_note": (
-            "Multiclass reader/model agreement vs pathology. "
+            f"Multiclass reader/model agreement "
+            f"({gold_scope_label(circles_n, str(getattr(cfg, 'AGREEMENT_GOLD_COL', '') or ''))}). "
             "Per-circle exclusion flags from the exclusion workbook "
             "(EXCLUDE_ROW match); complete-case n reported per circle. "
             "The intersection of all-complete rows is not used as a shared cohort. "
             "Does not use READER_VALUE_MAP or binary ROC/NRI/DCA paths. "
-            "Accuracy 95% CI: percentile bootstrap (BOOTSTRAP_N). "
+            "Accuracy and Cohen's kappa 95% CI: percentile bootstrap (BOOTSTRAP_N). "
             "Cohen's kappa: unweighted unless AGREEMENT_KAPPA_WEIGHTS is set. "
             "Same-circle ±AI: McNemar exact + bootstrap CI for paired accuracy difference; "
             "no non-inferiority margin."
@@ -1031,7 +1126,10 @@ def agreement_summary_tables(info: Dict[str, Any]) -> Dict[str, pd.DataFrame]:
                     "accuracy_ci_low": met.get("accuracy_ci_low"),
                     "accuracy_ci_high": met.get("accuracy_ci_high"),
                     "kappa": met.get("kappa"),
+                    "kappa_ci_low": met.get("kappa_ci_low"),
+                    "kappa_ci_high": met.get("kappa_ci_high"),
                     "kappa_weighted": met.get("kappa_weighted"),
+                    "gold_col": circle.get("gold_col"),
                 }
             )
             for lab, rec in (met.get("recall_by_class") or {}).items():
@@ -1076,7 +1174,10 @@ def agreement_summary_tables(info: Dict[str, Any]) -> Dict[str, pd.DataFrame]:
                         "accuracy_ci_low": met.get("accuracy_ci_low"),
                         "accuracy_ci_high": met.get("accuracy_ci_high"),
                         "kappa": met.get("kappa"),
+                        "kappa_ci_low": met.get("kappa_ci_low"),
+                        "kappa_ci_high": met.get("kappa_ci_high"),
                         "kappa_weighted": met.get("kappa_weighted"),
+                        "gold_col": circle.get("gold_col"),
                     }
                 )
                 for lab, rec in (met.get("recall_by_class") or {}).items():
