@@ -147,6 +147,7 @@ SECTION_DEFS: list[tuple[str, str, list[str]]] = [
     ("radmark", "前缀 / 筛选 / 分类 / 剥离", [
         "RAD_MARKER_SIDE", "RAD_MARKER_MIN_N",
         "RAD_FEATURE_PREFIX_EXCLUDE", "RAD_FEATURE_DISPLAY_STRIP",
+        "RAD_FEATURE_EXCLUDE_FILE",
         "RAD_FEATURE_PREFIX_GROUP",
     ]),
 ]
@@ -344,6 +345,7 @@ LABELS = {
     "LASSO_PREFILTER_TOPK": "LASSO 预筛 TopK",
     "LASSO_PLOT_PATH": "画 LASSO 路径",
     "RAD_FEATURE_PREFIX_EXCLUDE": "前缀 /筛选/ 剥离",
+    "RAD_FEATURE_EXCLUDE_FILE": "特征排除清单文件",
     "RAD_FEATURE_PREFIX_GROUP": "前缀分类",
     "RAD_FEATURE_DISPLAY_STRIP": "前缀 / 剥离",
     "MODALITY_BLOCKS": "模态块（工作表）",
@@ -588,6 +590,7 @@ HINTS: dict[str, str] = {
     "LASSO_PREFILTER_TOPK": "进 LASSO 前按单因素先留的特征数。",
     "LASSO_PLOT_PATH": "是否画 λ 路径图。",
     "RAD_FEATURE_PREFIX_EXCLUDE": "先按标记侧和最少列数识别前缀、后缀或中间片段，再勾选。勾选的整组不进 LASSO、Logistic、相关、热图和其他分析。前缀（prefix:）只按列名开头匹配；无冒号的裸标记先按列名开头、再按 _ 分隔的任意位置匹配，以 __ 结尾时同时覆盖少一个下划线的族（如 perfusion_weighted__ 也排除 perfusion_weighted_*）；后缀（suffix:）按列名结尾匹配；中间（mid:）按 _ 分隔的任意位置匹配（比较前去掉正文首尾下划线）。ID 列保留。空=特征都可进。",
+    "RAD_FEATURE_EXCLUDE_FILE": "逐行一个特征排除标记的文本清单（语法同「前缀 /筛选/ 剥离」：prefix: / suffix: / mid: / 裸名），空行与 # 注释忽略，相对路径按工程根。与配置项标记取并集，用于「跨队列可比性守门」等按生成清单维护的排除。空=不用清单。",
     "RAD_FEATURE_PREFIX_GROUP": "手填分类名，再把未排除的标记分进各类。每一类单独做 Logistic，分数为 RadScore_分类名。都不填则仍是一整份 RadScore。已排除的标记不进入分类。前缀、后缀、中间的匹配与筛选相同。",
     "MODALITY_BLOCKS": "组学模块（一块一张工作表）。控制台在「数据预览」页给工作表设角色时生成；块名=工作表名，分数第 1 块默认 RadScore、其余 RadScore_块名。每块自己选 lasso 或 logistic；method 留空=该块跳过（日志会打印）。空=走旧的单表路径（RAD_SHEET + DO_LASSO/DO_RAD_LOGISTIC）。",
     "COMBINED_BLOCKS": "联合模型里纳入哪些块分数。空=全部启用块。只影响联合模型（Combined），不影响每块自己的 ROC/DCA。",

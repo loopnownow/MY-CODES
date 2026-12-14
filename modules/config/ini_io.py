@@ -138,6 +138,7 @@ INI_SECTIONS: list[tuple[str, str, list[str]]] = [
         "ICC_THRESHOLD", "ICC_FEATURE_COL", "ICC_INTRA_COL", "ICC_INTER_COL",
         "RAD_MARKER_SIDE", "RAD_MARKER_MIN_N",
         "RAD_FEATURE_PREFIX_EXCLUDE", "RAD_FEATURE_DISPLAY_STRIP",
+        "RAD_FEATURE_EXCLUDE_FILE",
         "RAD_FEATURE_PREFIX_GROUP",
     ]),
     ("rad", "组学 / LASSO", [

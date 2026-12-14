@@ -1427,13 +1427,30 @@ def _align_clin_to_rad(
 
 
 def _prefix_exclude_list(raw=None) -> list[str]:
+    """组学特征排除标记：配置项 + RAD_FEATURE_EXCLUDE_FILE 清单文件的并集。
+
+    清单文件每行一个标记（语法同配置项：``prefix:`` / ``suffix:`` / ``mid:`` / 裸名），
+    空行与 ``#`` 开头的注释忽略；相对路径按工程根解析。用于「跨队列可比性守门」等
+    按生成清单排除（CC 2026-12-14）。
+    """
     if raw is None:
         raw = getattr(cfg, "RAD_FEATURE_PREFIX_EXCLUDE", None)
     out: list[str] = []
     seen: set[str] = set()
-    if raw is None:
-        return out
-    items = [raw] if isinstance(raw, str) else list(raw)
+    items = [] if raw is None else ([raw] if isinstance(raw, str) else list(raw))
+    list_path = str(getattr(cfg, "RAD_FEATURE_EXCLUDE_FILE", "") or "").strip()
+    if list_path and os.path.isfile(list_path):
+        try:
+            with open(list_path, encoding="utf-8") as fh:
+                for line in fh:
+                    s = line.strip()
+                    if not s or s.startswith("#"):
+                        continue
+                    items.append(s)
+        except OSError as e:
+            print(f"  ⚠ 特征排除清单读取失败（{list_path}）: {e}")
+    elif list_path:
+        print(f"  ⚠ 特征排除清单不存在（{list_path}）— 只用配置项标记")
     for x in items:
         s = str(x).strip()
         if not s or s in seen:
@@ -1575,7 +1592,9 @@ def drop_excluded_rad_columns(rad: pd.DataFrame, prefixes=None, id_cols=None) ->
     ]
     if not drop:
         return rad
-    shown = ", ".join(prefs)
+    shown = ", ".join(prefs[:12]) + ("…" if len(prefs) > 12 else "")
+    if len(prefs) > 12:
+        shown = f"{shown}（共 {len(prefs)} 个标记）"
     print(f"  Token exclude ({shown}): drop {len(drop)} radiomics columns")
     return rad.drop(columns=drop)
 
