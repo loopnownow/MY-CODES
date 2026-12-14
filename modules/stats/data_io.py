@@ -442,11 +442,17 @@ def _encode_english_categoricals(clin: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-def _norm_patient_id(x: str) -> str:
-    """归一化患者 ID，便于 gfy-/yfy- 前缀、_1 后缀等变体对齐。"""
+def _norm_patient_id(x: str, *, strip_nodule: bool = True) -> str:
+    """归一化患者 ID，便于 gfy-/yfy- 前缀、_1 后缀等变体对齐。
+
+    ``strip_nodule=False``：不剥尾部 ``_数字``。排除名单**必须**用这一档——否则
+    ``zjl_CT_GW_0013`` 这类「数字后缀即 ID 本体」的编号会塌成同一个 key，一剔剔一整队
+    （CC 2026-12-14 实案）。
+    """
     s = str(x).strip().lower()
     s = re.sub(r"^(gfy-|yfy-)", "", s)
-    s = re.sub(r"_\d+$", "", s)
+    if strip_nodule:
+        s = re.sub(r"_\d+$", "", s)
     s = re.sub(r"[^a-z0-9]", "", s)
     return s
 
@@ -459,14 +465,18 @@ def _patient_key_for_exclude(label: str) -> str:
 
 
 def _id_listed_keys(raw) -> set:
-    """排除名单上的这一条 ID。保留结节序号，不把同人的其他结节算进去。"""
+    """排除名单上的这一条 ID。保留结节序号，不把同人的其他结节算进去。
+
+    人级匹配仍成立：名单写「cao xiao hong」（无数字）时，行侧的人级 key 会命中该人
+    各结节；写「cao xiao hong 1」或 ``zjl_CT_GW_0013`` 时只剔该条。
+    """
     if raw is None or (isinstance(raw, float) and np.isnan(raw)):
         return set()
     s = str(raw).strip()
     if not s or s.lower() in ("nan", "none", "nat"):
         return set()
     collapsed = re.sub(r"\s+", " ", s.lower()).strip()
-    keys = {s, s.lower(), collapsed, _norm_patient_id(s)}
+    keys = {s, s.lower(), collapsed, _norm_patient_id(s, strip_nodule=False)}
     return {k for k in keys if k}
 
 
@@ -1051,7 +1061,8 @@ def _keys_from_exclude_frame(
     从排除表抽出匹配 key。
     row_vals 非空：EXCLUDE_COL 等于这些内容的行，取其 ID 列，只剔除这些 ID。
     不按去掉结节序号后的人名扩大（'cao xiao hong  2' 不连带 'cao xiao hong  1'）。
-    row_vals 空：EXCLUDE_COL 整列当 ID（旧 exc 名单），仍可按人匹配。
+    row_vals 空：EXCLUDE_COL 整列当 ID（旧 exc 名单），按名单原文匹配（不剥数字后缀）；
+    名单写人级字符串（无数字）时仍可连带该人各结节。
     返回 (keys, n_raw, id_col_used)。
     """
     excel_keys: set = set()
@@ -1072,7 +1083,7 @@ def _keys_from_exclude_frame(
         return excel_keys, n_raw, str(id_col)
     n_raw = 0
     for v in df[use_col].tolist():
-        ks = _id_match_keys(v)
+        ks = _id_listed_keys(v)
         if ks:
             n_raw += 1
             excel_keys |= ks
@@ -1236,7 +1247,7 @@ def load_exclude_id_keys(
     hard = list(_cfg_get(settings, "EXCLUDE_IDS", None) or [])
     hard_keys: set = set()
     for v in hard:
-        hard_keys |= _id_match_keys(v)
+        hard_keys |= _id_listed_keys(v)
 
     if cache_key in _EXCLUDE_CACHE:
         return frozenset(set(_EXCLUDE_CACHE[cache_key]) | hard_keys)
@@ -1416,13 +1427,30 @@ def _align_clin_to_rad(
 
 
 def _prefix_exclude_list(raw=None) -> list[str]:
+    """组学特征排除标记：配置项 + RAD_FEATURE_EXCLUDE_FILE 清单文件的并集。
+
+    清单文件每行一个标记（语法同配置项：``prefix:`` / ``suffix:`` / ``mid:`` / 裸名），
+    空行与 ``#`` 开头的注释忽略；相对路径按工程根解析。用于「跨队列可比性守门」等
+    按生成清单排除（CC 2026-12-14）。
+    """
     if raw is None:
         raw = getattr(cfg, "RAD_FEATURE_PREFIX_EXCLUDE", None)
     out: list[str] = []
     seen: set[str] = set()
-    if raw is None:
-        return out
-    items = [raw] if isinstance(raw, str) else list(raw)
+    items = [] if raw is None else ([raw] if isinstance(raw, str) else list(raw))
+    list_path = str(getattr(cfg, "RAD_FEATURE_EXCLUDE_FILE", "") or "").strip()
+    if list_path and os.path.isfile(list_path):
+        try:
+            with open(list_path, encoding="utf-8") as fh:
+                for line in fh:
+                    s = line.strip()
+                    if not s or s.startswith("#"):
+                        continue
+                    items.append(s)
+        except OSError as e:
+            print(f"  ⚠ 特征排除清单读取失败（{list_path}）: {e}")
+    elif list_path:
+        print(f"  ⚠ 特征排除清单不存在（{list_path}）— 只用配置项标记")
     for x in items:
         s = str(x).strip()
         if not s or s in seen:
@@ -1564,7 +1592,9 @@ def drop_excluded_rad_columns(rad: pd.DataFrame, prefixes=None, id_cols=None) ->
     ]
     if not drop:
         return rad
-    shown = ", ".join(prefs)
+    shown = ", ".join(prefs[:12]) + ("…" if len(prefs) > 12 else "")
+    if len(prefs) > 12:
+        shown = f"{shown}（共 {len(prefs)} 个标记）"
     print(f"  Token exclude ({shown}): drop {len(drop)} radiomics columns")
     return rad.drop(columns=drop)
 
@@ -2277,10 +2307,9 @@ def _load_raw_tables(file: Optional[str] = None):
         raise ValueError(
             "CLIN_SHEET 与 RAD_SHEET 必须二选一（可同时为空以外的任意工作表名，但不能都空）"
         )
-    if bool(getattr(cfg, "DO_EXCLUDE_SAMPLES", True)):
-        for ex_path in resolve_exclude_files():
-            if os.path.isfile(ex_path):
-                ensure_blank_exc_sheet(ex_path, create_if_missing_file=False)
+    # CC 2026-12-14：不再给默认排除表（该结局结果夹的 false_classification.xlsx）
+    # 自动补建空 exc 工作单——报告表只放错分名单。排除名单请在所选文件里自建排除表，
+    # 或用 EXCLUDE_IDS；ensure_blank_exc_sheet 保留为可显式调用的工具。
     block_sig = "|".join(f"{b.name}:{b.resolved_sheet}" for b in block_specs)
     cache_key = f"xlsx::{xfile}::{rad_sheet}::{clin_sheet}::blocks={block_sig}"
     if cache_key in _RAW_TABLE_CACHE:

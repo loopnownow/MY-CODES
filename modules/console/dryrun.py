@@ -447,6 +447,11 @@ def dry_run_text(project: str, data: Path, settings_path: Path,
             lines.append(
                 "  false_classification.xlsx   ← 该次结果夹（与 Results HTML 同目录）"
             )
+    if merged.get("DO_FALSE_CLASS", True) and merged.get("FALSE_CLASS_EXTERNAL", False):
+        lines.append(
+            "  └ 外验逐例块：false_classification.xlsx 的 false_classification_ext 表"
+            "（锁定训练阈值口径）"
+        )
     if not plan:
         lines.append("  （无结局、无对子）")
     else:

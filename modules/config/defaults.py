@@ -119,6 +119,9 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "PARTIAL_GROUP": "",
     # switch
     "DO_FALSE_CLASS": True,
+    # 外验逐例错分块：给 false_classification.xlsx 追加 false_classification_ext 工作表
+    # （锁定训练阈值口径，只读当次 ROC 概率，不在外验上重拟合）。默认关，避免动既有课题产物。
+    "FALSE_CLASS_EXTERNAL": False,
     "DO_FDR": False,
     "DO_FWER": False,
     "BOOTSTRAP_N": 1000,
@@ -250,6 +253,9 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "LASSO_PLOT_PATH": False,
     "RAD_FEATURE_DISPLAY_STRIP": [],
     "RAD_FEATURE_PREFIX_EXCLUDE": [],
+    # 逐行一个特征排除标记（同 RAD_FEATURE_PREFIX_EXCLUDE 语法；# 注释）。
+    # 用于「跨队列可比性守门」等按文件维护的排除清单。空＝不用清单。
+    "RAD_FEATURE_EXCLUDE_FILE": "",
     # 重新识别标记时看哪一端。prefix | suffix | both。不改变已保存标记的匹配端。
     "RAD_MARKER_SIDE": "both",
     # 同一标记至少这么多列才进入识别列表。

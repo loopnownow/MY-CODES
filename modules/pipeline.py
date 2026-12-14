@@ -72,6 +72,7 @@ from modules.pipeline_phases import (
     phase_correlation,
     phase_combined_models,
     phase_false_classification,
+    phase_false_classification_external,
     phase_figure_panels,
     phase_load_external,
     phase_advanced,
@@ -263,6 +264,9 @@ def run_pipeline(input_file: Optional[str] = None) -> None:
     phase_false_classification(ctx)
 
     phase_combined_models(ctx, merged_roc, apply_train_rad)
+
+    # ── 外验逐例错分（FALSE_CLASS_EXTERNAL）：追加 false_classification_ext 工作表 ──
+    phase_false_classification_external(ctx)
 
     phase_correlation(ctx)
 
