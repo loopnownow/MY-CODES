@@ -99,6 +99,7 @@ INI_SECTIONS: list[tuple[str, str, list[str]]] = [
     ]),
     ("switch", "模块开关", [
         "DO_FALSE_CLASS", "DO_FDR", "DO_FWER",
+        "FALSE_CLASS_EXTERNAL",
         "VIF_THRESHOLD_WARN", "DO_DROP_DERIVED", "BOOTSTRAP_N",
         "QC_HTML",
         "DO_COMBINED_MODEL",

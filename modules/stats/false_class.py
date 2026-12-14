@@ -3,9 +3,11 @@ false_class.py — 假阳性/假阴性个体分类
 ═══════════════════════════════════════════════════════════════════
 默认：控制台打印宽表 + 写入本次结果夹 false_classification.xlsx
       （与 Results{子项目}.html 同目录，随 OUT_DIR；不写工程根）
-两张工作单：
-  false_classification — ID | Split | Group | Pattern | 各模型 TP/TN/FP/FN
+工作表：
+  false_classification — ID | Split | Group | Pattern | 各模型 TP/TN/FP/FN（开发队列）
   exc — 排除名单（默认即本文件；重写时保留已填 ID）
+  false_classification_ext — 外验逐例块（仅 FALSE_CLASS_EXTERNAL=true；见本文件尾部
+      build_external_false_class_block / append_external_false_class_sheet）
 Pattern：all_FN / all_FP（仅当各模型非空单元格全为 FN 或全为 FP）；其余为空
 ═══════════════════════════════════════════════════════════════════
 """
@@ -409,3 +411,168 @@ def save_false_classification_xlsx(
         f"(N={len(wide)}, models={models}, all_FN={n_all_fn}, all_FP={n_all_fp}, "
         f"colored_cells={n_colored})"
     )
+
+
+# ═════════════════════════════════════════════════════════════════
+# 外验逐例块（FALSE_CLASS_EXTERNAL）：只增不减地追加一张工作表
+# ═════════════════════════════════════════════════════════════════
+
+EXT_SHEET_DEFAULT = "false_classification_ext"
+
+
+def build_external_false_class_block(
+    roc_label: str,
+    sample_labels: Optional[Sequence[str]],
+    label: np.ndarray,
+    group_labels: Optional[Dict[int, str]] = None,
+    cohort: Optional[str] = None,
+) -> Optional[pd.DataFrame]:
+    """外验逐例错分块（锁定训练阈值口径）。
+
+    数据源是 ``curves_roc`` 同一次 ``plot_roc`` 落下的 ``ROC_PROBS`` / ``ROC_METRICS``
+    （逐样本概率 + 截点），所以单元格与该层 ROC 表的 SEN/SPE 严格同源，不另拟合：
+
+    * ``Threshold_source == "train"``：用**锁定训练截点**分类，写 TP/TN/FP/FN；
+    * 其它（缺 train 锁，或该层不是 ``lock_threshold``）：该模型整列 ``NA``，
+      **不在外验上重拟合**（口径见 02 ``advanced/analysis/pipeline.md``），原因写 ``Note``。
+
+    列：``ID | Split(=ext:<cohort>) | Group | Pattern | <模型…> | Thr_Source | Note``
+    """
+    from modules.stats.curves_roc import ROC_METRICS, ROC_PROBS
+    from modules.stats.radiomics import score_display_name
+
+    ds = str(roc_label)
+    probs = ROC_PROBS.get(ds)
+    metrics = ROC_METRICS.get("roc" if ds == "all" else f"roc_{ds}")
+    if not probs or metrics is None or len(metrics) == 0:
+        print(f"  ⚠ false_classification_ext: {ds} 无 ROC 概率/指标 — skip")
+        return None
+
+    y = np.asarray(label, dtype=float)
+    n = len(y)
+    ids = (
+        [str(x) for x in sample_labels]
+        if sample_labels is not None and len(sample_labels) == n
+        else [str(i + 1) for i in range(n)]
+    )
+    pos_lab, neg_lab = _default_display_labels(group_labels)
+
+    raw_by_display = {str(score_display_name(k)): k for k in probs}
+    cols: Dict[str, List[str]] = {}
+    notes: List[str] = []
+    sources: List[str] = []
+    for _, row in metrics.iterrows():
+        disp = str(row.get("Model"))
+        raw = raw_by_display.get(disp, disp)
+        col = str(raw).replace(" ", "") or disp
+        prob = probs.get(raw)
+        src = str(row.get("Threshold_source") or "")
+        thr = row.get("Threshold")
+        usable = (
+            src == "train"
+            and prob is not None
+            and pd.notna(thr)
+            and np.isfinite(float(thr))
+        )
+        if usable:
+            p = np.asarray(prob, dtype=float)
+            ok = np.isfinite(p) & np.isfinite(y)
+            cls = np.array(["NA"] * n, dtype=object)
+            hit = ok & (p >= float(thr))
+            cls[hit & (y == 1)] = "TP"
+            cls[hit & (y == 0)] = "FP"
+            cls[ok & ~hit & (y == 0)] = "TN"
+            cls[ok & ~hit & (y == 1)] = "FN"
+            cols[col] = list(cls)
+            sources.append("train")
+            if not ok.all():
+                notes.append(f"{col}: {int((~ok).sum())} 例概率不可用 → NA")
+        else:
+            cols[col] = ["NA"] * n
+            sources.append(src or "missing")
+            notes.append(f"{col}: 无 train 锁 → 整列 NA（不在外验上重拟合）")
+
+    if not cols:
+        return None
+    model_cols = list(cols.keys())
+    rows = []
+    for i in range(n):
+        classes = [cols[c][i] for c in model_cols]
+        rows.append({
+            "ID": ids[i],
+            "Split": f"ext:{cohort or ds}",
+            "Group": (pos_lab if y[i] == 1 else neg_lab) if np.isfinite(y[i]) else "",
+            "Pattern": _pattern_for([c for c in classes if c in _VALID_CODES]),
+            **{c: cols[c][i] for c in model_cols},
+        })
+    wide = pd.DataFrame(rows)
+    if sources and all(s == "train" for s in sources):
+        wide["Thr_Source"] = "locked_train"
+    elif sources and all(s != "train" for s in sources):
+        wide["Thr_Source"] = "NA_no_train_lock"
+    else:
+        wide["Thr_Source"] = "mixed"
+    wide["Note"] = "; ".join(dict.fromkeys(notes))
+    return wide
+
+
+def append_external_false_class_sheet(
+    out_path: str,
+    blocks: Sequence[pd.DataFrame],
+    sheet_name: str = EXT_SHEET_DEFAULT,
+) -> int:
+    """把外验块写成 ``false_classification_ext`` 工作表；返回着色单元格数。
+
+    只增不减：``false_classification``（开发队列）与 ``exc``（排除名单）原样保留，
+    不重写、不重算，避免动到既有下游依赖。文件不存在时新建（并补一张空 ``exc``）。
+    """
+    from modules.utils import dry_run as _dry
+    if _dry.skip_write(out_path, what="false_classification ext sheet"):
+        return 0
+    parts = [b for b in (blocks or []) if b is not None and len(b)]
+    if not parts:
+        print("  false_classification_ext: 无块 — skip")
+        return 0
+    ext = pd.concat(parts, ignore_index=True, sort=False)
+
+    parent = os.path.dirname(str(out_path).strip())
+    if parent and not os.path.isdir(parent):
+        os.makedirs(parent, exist_ok=True)
+
+    import openpyxl
+    if os.path.isfile(out_path):
+        wb = openpyxl.load_workbook(out_path)
+    else:
+        from modules import config as _cfg
+        from modules.stats.data_io import blank_exc_dataframe
+
+        wb = openpyxl.Workbook()
+        wb.remove(wb.active)
+        ws_exc = wb.create_sheet(
+            str(getattr(_cfg, "EXCLUDE_SHEET", "exc") or "exc")
+        )
+        ws_exc.append(
+            list(blank_exc_dataframe(
+                str(getattr(_cfg, "EXCLUDE_COL", "exc") or "exc")
+            ).columns)
+        )
+    if sheet_name in wb.sheetnames:
+        del wb[sheet_name]
+    ws = wb.create_sheet(sheet_name)
+    ws.append([str(c) for c in ext.columns])
+    for rec in ext.itertuples(index=False):
+        row = []
+        for v in rec:
+            try:
+                row.append(None if pd.isna(v) else v)
+            except (TypeError, ValueError):
+                row.append(v)
+        ws.append(row)
+    n_colored = _apply_false_class_colors(ws)
+    wb.save(out_path)
+    per_cohort = ext.groupby("Split", dropna=False).size().to_dict()
+    print(
+        f"  ✓ {sheet_name} → {out_path}  "
+        f"(N={len(ext)}, 块={per_cohort}, colored_cells={n_colored})"
+    )
+    return n_colored

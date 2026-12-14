@@ -119,6 +119,9 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "PARTIAL_GROUP": "",
     # switch
     "DO_FALSE_CLASS": True,
+    # 外验逐例错分块：给 false_classification.xlsx 追加 false_classification_ext 工作表
+    # （锁定训练阈值口径，只读当次 ROC 概率，不在外验上重拟合）。默认关，避免动既有课题产物。
+    "FALSE_CLASS_EXTERNAL": False,
     "DO_FDR": False,
     "DO_FWER": False,
     "BOOTSTRAP_N": 1000,

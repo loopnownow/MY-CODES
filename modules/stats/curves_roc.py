@@ -29,6 +29,11 @@ ROC_METRICS: Dict[str, pd.DataFrame] = {}
 
 ROC_LOCK: Dict[str, Dict[str, Dict[str, float]]] = {}
 
+# 逐样本概率登记（与 ROC_LOCK 同一次 plot_roc 落下）：{dataset_label: {模型名: 概率向量}}。
+# 锁定模式（lock_threshold）下 = 套用训练 intercept/slope 后的概率；非有限位置为 NaN。
+# false_classification_ext 用它保证「外验逐例分类」与该层 ROC 表的 SEN/SPE 同源。
+ROC_PROBS: Dict[str, Dict[str, np.ndarray]] = {}
+
 _FALLBACK_COLOR_CACHE: Dict[str, str] = {}
 
 
@@ -425,6 +430,7 @@ def plot_roc(model_list: Dict[str, np.ndarray], y: np.ndarray, color_map: Option
         curves.append((display_name, nm, fpr, tpr))
 
     ROC_LOCK[str(dataset_label)] = lock_store
+    ROC_PROBS[str(dataset_label)] = prob_store
 
     roc_fn = "roc" if dataset_label == "all" else f"roc_{dataset_label}"
 

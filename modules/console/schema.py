@@ -77,6 +77,7 @@ SECTION_DEFS: list[tuple[str, str, list[str]]] = [
     ]),
     ("switch", "开关", [
         "DO_FALSE_CLASS", "DO_FDR", "DO_FWER",
+        "FALSE_CLASS_EXTERNAL",
         "VIF_THRESHOLD_WARN", "DO_DROP_DERIVED", "BOOTSTRAP_N",
     ]),
     ("nomo", "列线图", [
@@ -221,6 +222,7 @@ LABELS = {
     "DO_HEATMAP": "画相关热图",
     "HEATMAP_COLS": "热图列（多选）",
     "DO_FALSE_CLASS": "错误分类表",
+    "FALSE_CLASS_EXTERNAL": "外验错分表",
     "DO_FDR": "FDR",
     "DO_FWER": "FWER",
     "DO_FIRTH": "Firth 惩罚 Logistic",
@@ -437,6 +439,7 @@ HINTS: dict[str, str] = {
     "DO_HEATMAP": "开=按热图列画 Spearman 热图。Clinical = 临床评分 + 筛选后的临床列，RadScore = 组学评分 + 筛选后的组学特征列，点名的列画那一列。空名单不画。关=不画热图。相关表由「相关/偏相关分析」里的相关表开关控制。",
     "HEATMAP_COLS": "Clinical = 临床评分 + 筛选后的临床列，RadScore = 组学评分 + LASSO/Logistic 入选成分特征，点名的列画该列。两项可同时选，同名只保留一次。空名单不画。",
     "DO_FALSE_CLASS": "输出错误分类表（假阳/假阴名单）。写入该次结局的结果夹 false_classification.xlsx，与 Results HTML 同目录，不写工程根。",
+    "FALSE_CLASS_EXTERNAL": "在外验结果夹的 false_classification.xlsx 里追加 false_classification_ext 工作表：外部队列逐例 TP/TN/FP/FN。阈值固定用锁定训练截点（与 ROC 外验表的 SEN/SPE 同源），缺 train 锁的模型整列 NA、原因写 Note；不在外验上重拟合。默认关。",
     "DO_FDR": "Benjamini–Hochberg。两处家族分开：①协方差分析 / 多元线性回归每个因变量的 Group 检验（规格相同的两张表共用一家）；②组学单因素 Logistic 全部特征的 p（入选候选池时与 FWER 取 AND，α = RAD_LOGIT_UNI_P）。不校正 Table 1、临床 Logistic、LASSO，也不校正单独一对偏相关。",
     "DO_FWER": "Holm。可与 FDR 同时开，校正对象与 FDR 相同（ANCOVA/MLR Group；组学单因素 Logistic）。组学候选池：两者都开时须同时通过（AND）。确认性结论再用；探索性 ROI 家族通常只开 FDR。",
     "DO_FIRTH": "勾选后，在临床 Logistic 之外另出 Firth 惩罚 Logistic（单因素和候选池多因素）。完全分离时 OR 仍有限。不替换临床入选规则。组学 Firth 用组学 / Logistic 里的开关。",

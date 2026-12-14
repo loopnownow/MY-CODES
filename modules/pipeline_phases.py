@@ -59,6 +59,8 @@ from modules.stats.nri_cir import (
 )
 from modules.stats import radiomics
 from modules.stats.false_class import (
+    append_external_false_class_sheet,
+    build_external_false_class_block,
     compute_false_class,
     print_false_classification,
     save_false_classification_xlsx,
@@ -180,6 +182,35 @@ def phase_false_classification(ctx: PipelineContext) -> None:
                 data_io.false_classification_xlsx_path(),
                 split_by_id=split_by_id, group_labels=gmap,
             )
+
+
+def phase_false_classification_external(ctx: PipelineContext) -> None:
+    """外验逐例错分（FALSE_CLASS_EXTERNAL）：给当次 false_classification.xlsx 追加一块。
+
+    输入: ctx.external_results（_eval_external_layers 存下的 rec["false_class_ext"]）
+    开关: cfg.DO_FALSE_CLASS 且 cfg.FALSE_CLASS_EXTERNAL
+    落盘: data_io.false_classification_xlsx_path() 的 false_classification_ext 工作表
+          （只增不减：开发队列 false_classification 与排除名单 exc 原样保留）
+    账本: guard "false_classification_ext"
+    输出: 无（不写回 ctx）
+    """
+    if not bool(getattr(cfg, "DO_FALSE_CLASS", True)):
+        return
+    if not bool(getattr(cfg, "FALSE_CLASS_EXTERNAL", False)):
+        return
+    blocks = []
+    for row in list(ctx.external_results or []):
+        rec = (row.get("splits") or {}).get("ext") or {}
+        blk = rec.get("false_class_ext")
+        if blk is not None and len(blk):
+            blocks.append(blk)
+    if not blocks:
+        print("  false_classification_ext: 无外验块 — skip")
+        return
+    with ctx.run_status.guard("false_classification_ext"):
+        append_external_false_class_sheet(
+            data_io.false_classification_xlsx_path(), blocks,
+        )
 
 
 def phase_figure_panels(ctx: PipelineContext) -> None:
@@ -1207,6 +1238,16 @@ def _run_external_eval(
                 rec["auc"] = float(hit.iloc[0]["AUC"]) if len(hit) else None
                 rec["metrics"] = mdf
             rec["panel"] = f"roc_{ds}.png"
+            if bool(getattr(cfg, "FALSE_CLASS_EXTERNAL", False)):
+                blk = build_external_false_class_block(
+                    ds,
+                    getattr(layer, "sample_labels", None),
+                    layer.label,
+                    group_labels=group_label_map(layer),
+                    cohort=name,
+                )
+                if blk is not None:
+                    rec["false_class_ext"] = blk
         if add_dca is not None:
             ml_dca = {}
             if p_c is not None:
