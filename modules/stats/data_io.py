@@ -442,11 +442,17 @@ def _encode_english_categoricals(clin: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-def _norm_patient_id(x: str) -> str:
-    """归一化患者 ID，便于 gfy-/yfy- 前缀、_1 后缀等变体对齐。"""
+def _norm_patient_id(x: str, *, strip_nodule: bool = True) -> str:
+    """归一化患者 ID，便于 gfy-/yfy- 前缀、_1 后缀等变体对齐。
+
+    ``strip_nodule=False``：不剥尾部 ``_数字``。排除名单**必须**用这一档——否则
+    ``zjl_CT_GW_0013`` 这类「数字后缀即 ID 本体」的编号会塌成同一个 key，一剔剔一整队
+    （CC 2026-12-14 实案）。
+    """
     s = str(x).strip().lower()
     s = re.sub(r"^(gfy-|yfy-)", "", s)
-    s = re.sub(r"_\d+$", "", s)
+    if strip_nodule:
+        s = re.sub(r"_\d+$", "", s)
     s = re.sub(r"[^a-z0-9]", "", s)
     return s
 
@@ -459,14 +465,18 @@ def _patient_key_for_exclude(label: str) -> str:
 
 
 def _id_listed_keys(raw) -> set:
-    """排除名单上的这一条 ID。保留结节序号，不把同人的其他结节算进去。"""
+    """排除名单上的这一条 ID。保留结节序号，不把同人的其他结节算进去。
+
+    人级匹配仍成立：名单写「cao xiao hong」（无数字）时，行侧的人级 key 会命中该人
+    各结节；写「cao xiao hong 1」或 ``zjl_CT_GW_0013`` 时只剔该条。
+    """
     if raw is None or (isinstance(raw, float) and np.isnan(raw)):
         return set()
     s = str(raw).strip()
     if not s or s.lower() in ("nan", "none", "nat"):
         return set()
     collapsed = re.sub(r"\s+", " ", s.lower()).strip()
-    keys = {s, s.lower(), collapsed, _norm_patient_id(s)}
+    keys = {s, s.lower(), collapsed, _norm_patient_id(s, strip_nodule=False)}
     return {k for k in keys if k}
 
 
@@ -1051,7 +1061,8 @@ def _keys_from_exclude_frame(
     从排除表抽出匹配 key。
     row_vals 非空：EXCLUDE_COL 等于这些内容的行，取其 ID 列，只剔除这些 ID。
     不按去掉结节序号后的人名扩大（'cao xiao hong  2' 不连带 'cao xiao hong  1'）。
-    row_vals 空：EXCLUDE_COL 整列当 ID（旧 exc 名单），仍可按人匹配。
+    row_vals 空：EXCLUDE_COL 整列当 ID（旧 exc 名单），按名单原文匹配（不剥数字后缀）；
+    名单写人级字符串（无数字）时仍可连带该人各结节。
     返回 (keys, n_raw, id_col_used)。
     """
     excel_keys: set = set()
@@ -1072,7 +1083,7 @@ def _keys_from_exclude_frame(
         return excel_keys, n_raw, str(id_col)
     n_raw = 0
     for v in df[use_col].tolist():
-        ks = _id_match_keys(v)
+        ks = _id_listed_keys(v)
         if ks:
             n_raw += 1
             excel_keys |= ks
@@ -1236,7 +1247,7 @@ def load_exclude_id_keys(
     hard = list(_cfg_get(settings, "EXCLUDE_IDS", None) or [])
     hard_keys: set = set()
     for v in hard:
-        hard_keys |= _id_match_keys(v)
+        hard_keys |= _id_listed_keys(v)
 
     if cache_key in _EXCLUDE_CACHE:
         return frozenset(set(_EXCLUDE_CACHE[cache_key]) | hard_keys)
