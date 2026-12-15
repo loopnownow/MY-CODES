@@ -1,6 +1,6 @@
 # =============================================================================
 # test_medgemma.py — 本地 MedGemma 加载 + 单图推理冒烟测试
-# 运行方式：python {or_codes}\tools\vlm\medgemma\test_medgemma.py
+# 运行方式：python {CODES}\tools\habitat-pipeline\tools\vlm\medgemma\test_medgemma.py
 #
 # 路径口径：绝对路径，不依赖当前工作目录。
 #   模型   E:\_models\medgemma-1.5-4b-it   （只读）

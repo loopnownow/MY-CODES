@@ -17,7 +17,7 @@
 用法：
   python l_path_map.py                       # 默认扫描根与输出目录
   python l_path_map.py --out <dir>
-  python l_path_map.py --roots {or_codes},L:\\目录说明.md
+  python l_path_map.py --roots {CODES}\tools\habitat-pipeline,L:\\目录说明.md
 
 退出码：0 正常；2 前置缺失。
 """

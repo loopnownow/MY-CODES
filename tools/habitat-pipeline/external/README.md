@@ -28,7 +28,7 @@
 | `_Codes\tools\vlm\skinvl\smoke_test.py` | 同上 |
 | `_Codes\tools\vlm\skinvl\run_env_check.py` | 校验 `REPO_DIR`、`llava\model\builder.py` 是否存在 |
 
-三者常量均为 `Path(r"{or_codes}\external\MM-Skin")`。
+三者常量均为 `Path(r"{CODES}\tools\habitat-pipeline\external\MM-Skin")`。
 
 ## 4 结构速览（上游原样）
 

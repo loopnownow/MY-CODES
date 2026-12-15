@@ -13,27 +13,36 @@
 """
 
 from __future__ import annotations
+from pathlib import Path
+
+_HABITAT_CORE_ROOT = next(
+    (_parent for _parent in Path(__file__).resolve().parents
+     if (_parent / "habitat_core").is_dir()),
+    None,
+)
+if _HABITAT_CORE_ROOT is None:
+    raise RuntimeError("habitat_core root not found; set HABITAT_CORE_ROOT")
+
 
 import argparse
 import os
 import sys
 import time
 import traceback
-from pathlib import Path
-
 os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
 
 import pandas as pd
 import torch
 from PIL import Image
 
-REPO_DIR = Path(r"{or_codes}\external\MM-Skin")
+REPO_DIR = Path(str(_HABITAT_CORE_ROOT / "external" / "MM-Skin"))
 sys.path.insert(0, str(REPO_DIR))
 
 from llava.constants import DEFAULT_IMAGE_TOKEN, IMAGE_TOKEN_INDEX  # noqa: E402
 from llava.conversation import conv_templates  # noqa: E402
 from llava.mm_utils import tokenizer_image_token  # noqa: E402
 from llava.model.builder import load_pretrained_model  # noqa: E402
+
 
 MODEL_PATH = os.environ.get("MODEL_PATH", "")
 DEFAULT_XLSX = r"{lab_root}\pre-submit\mlh_SIX\data\wj_SC.xlsx"

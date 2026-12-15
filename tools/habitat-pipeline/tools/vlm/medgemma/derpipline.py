@@ -8,11 +8,11 @@ from pathlib import Path
 
 # =============================================================================
 # derpipline.py — 完整流程一键运行脚本 (Python 版)
-# 用法：python {or_codes}\tools\vlm\medgemma\derpipline.py [--skip-check] [--skip-export] [--steps 0,1,2,3,4,5]
+# 用法：python {CODES}\tools\habitat-pipeline\tools\vlm\medgemma\derpipline.py [--skip-check] [--skip-export] [--steps 0,1,2,3,4,5]
 #
 # 路径基准：脚本本体在 _Codes，项目根在 {lab_root}\pre-submit\mlh_SIX（数据在 G:\SCC\mlh_SIX\data），
 # 三者分离，故 PROJECT_ROOT 显式写死。
-#   SCRIPT_DIR   = {or_codes}\tools\vlm\medgemma
+#   SCRIPT_DIR   = {CODES}\tools\habitat-pipeline\tools\vlm\medgemma
 #   PROJECT_ROOT = {lab_root}\pre-submit\mlh_SIX
 # =============================================================================
 

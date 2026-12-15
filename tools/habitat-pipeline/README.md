@@ -11,7 +11,7 @@ Merged here from the former top-level `tools/or-codes/` group. The original file
 
 Existing `habitat_pipeline/`, `delta_habitat_pipeline/` and `utility/` are kept. Same-basename variants are not byte-identical and were not overwritten.
 
-The public-copy placeholder `{or_codes}` in the imported source docs refers to this group. The scripts read `HABITAT_CORE_ROOT` for the live path; set it to this directory when running.
+The scripts read `HABITAT_CORE_ROOT` for the live path; set it to this directory when running. A missing or unset variable resolves to this group root.
 
 ## Layout
 - `habitat_pipeline/` — multi-sequence habitat pipeline (config, load, preproc, register, habitat, radiomics, test)

@@ -1,7 +1,7 @@
 # wait_and_finish.ps1
 # 等待 SkinVL-MM 权重下载完成，然后自动补齐 CLIP、跑环境自检与单图冒烟。
 # 用法（在 PowerShell 中；脚本已移 _Codes，venv 需按 mlh_SIX\ref\env-skinvl.md 重建）：
-#   powershell -NoProfile -ExecutionPolicy Bypass -File {or_codes}\tools\vlm\skinvl\wait_and_finish.ps1
+#   powershell -NoProfile -ExecutionPolicy Bypass -File {CODES}\tools\habitat-pipeline\tools\vlm\skinvl\wait_and_finish.ps1
 
 $ErrorActionPreference = "Stop"
 $scriptDir = $PSScriptRoot
@@ -58,4 +58,4 @@ Write-Log "运行单图冒烟"
 Write-Log ("smoke exit code = " + $LASTEXITCODE)
 
 Write-Log "完成。日志：$logFile"
-Write-Log "下一步可跑批量：python {or_codes}\tools\vlm\skinvl\infer_batch.py --prompt-mode caption --limit 20"
+Write-Log "下一步可跑批量：python {CODES}\tools\habitat-pipeline\tools\vlm\skinvl\infer_batch.py --prompt-mode caption --limit 20"

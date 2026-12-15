@@ -9,19 +9,28 @@
 表内数字全部来自实盘：settings.ini 的路径键 + G: 工程根文件数 + _Codes\\tools 下可运行脚本数。
 """
 from __future__ import annotations
+from pathlib import Path
+
+_HABITAT_CORE_ROOT = next(
+    (_parent for _parent in Path(__file__).resolve().parents
+     if (_parent / "habitat_core").is_dir()),
+    None,
+)
+if _HABITAT_CORE_ROOT is None:
+    raise RuntimeError("habitat_core root not found; set HABITAT_CORE_ROOT")
+
 import os
 
 import argparse
 import re
 import sys
-from pathlib import Path
-
 sys.stdout.reconfigure(errors="replace")
-sys.path.insert(0, r"{or_codes}")
+sys.path.insert(0, str(_HABITAT_CORE_ROOT))
 from habitat_core.ini_config import read_ini  # noqa: E402
 
+
 ROOT = Path(os.environ.get("ROOT", ""))
-CORE = Path(r"{or_codes}")
+CORE = Path(str(_HABITAT_CORE_ROOT))
 README = ROOT / "README.md"
 BEGIN = "<!-- REGISTRY:BEGIN"
 END = "<!-- REGISTRY:END -->"

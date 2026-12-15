@@ -28,8 +28,8 @@
 
 ```powershell
 . E:\_models\nnUNet\zjl_RDL\_qc\env_nnunet_zjl.ps1   # 三个 nnUNet_* 根 + PATH
-python {or_codes}\tools\nnunet\build_dataset.py            # dry-run
-python {or_codes}\tools\nnunet\build_dataset.py --execute  # 落盘
+python {CODES}\tools\habitat-pipeline\tools\nnunet\build_dataset.py            # dry-run
+python {CODES}\tools\habitat-pipeline\tools\nnunet\build_dataset.py --execute  # 落盘
 ```
 
 ## 已落地实例

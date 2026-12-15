@@ -13,6 +13,16 @@
 命令行为固定模板，不拼接任何请求方字符串。
 """
 from __future__ import annotations
+from pathlib import Path
+
+_HABITAT_CORE_ROOT = next(
+    (_parent for _parent in Path(__file__).resolve().parents
+     if (_parent / "habitat_core").is_dir()),
+    None,
+)
+if _HABITAT_CORE_ROOT is None:
+    raise RuntimeError("habitat_core root not found; set HABITAT_CORE_ROOT")
+
 
 import argparse
 import json
@@ -21,9 +31,7 @@ import re
 import subprocess
 import sys
 import winreg
-from pathlib import Path
-
-CORE = Path(os.environ.get("HABITAT_CORE_ROOT") or r"{or_codes}")
+CORE = Path(os.environ.get("HABITAT_CORE_ROOT") or str(_HABITAT_CORE_ROOT))
 if str(CORE) not in sys.path:
     sys.path.insert(0, str(CORE))
 

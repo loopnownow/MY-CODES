@@ -4,17 +4,25 @@
 """
 
 from __future__ import annotations
+from pathlib import Path
+
+_HABITAT_CORE_ROOT = next(
+    (_parent for _parent in Path(__file__).resolve().parents
+     if (_parent / "habitat_core").is_dir()),
+    None,
+)
+if _HABITAT_CORE_ROOT is None:
+    raise RuntimeError("habitat_core root not found; set HABITAT_CORE_ROOT")
+
 
 import os
 import sys
-from pathlib import Path
-
 os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
 
 OUT_DIR = Path(r"{lab_root}\pre-submit\mlh_SIX\results\skinvl")   # 结果落 mlh_SIX
 MODEL_DIR = Path(os.environ.get("MODEL_DIR", ""))             # 权重统一落 E:\_models
 CLIP_DIR = Path(os.environ.get("CLIP_DIR", ""))
-REPO_DIR = Path(r"{or_codes}\external\MM-Skin")   # 上游代码（第三方 clone）
+REPO_DIR = Path(str(_HABITAT_CORE_ROOT / "external" / "MM-Skin"))   # 上游代码（第三方 clone）
 
 EXPECTED_SHARDS = {
     "model-00001-of-00003.safetensors": 4_900_000_000,

@@ -5,6 +5,16 @@
 批量计算 ADC 图像（DWI0 b=0, DWI1 b=800）
 配置参数全部集中在下方“用户配置”区域，请根据需要修改。
 """
+from pathlib import Path
+
+_HABITAT_CORE_ROOT = next(
+    (_parent for _parent in Path(__file__).resolve().parents
+     if (_parent / "habitat_core").is_dir()),
+    None,
+)
+if _HABITAT_CORE_ROOT is None:
+    raise RuntimeError("habitat_core root not found; set HABITAT_CORE_ROOT")
+
 
 import os
 import glob
@@ -15,12 +25,11 @@ import SimpleITK as sitk
 import os as _os
 import sys as _sys
 
-_CORE = _os.environ.get("HABITAT_CORE_ROOT") or r"{or_codes}"
+_CORE = _os.environ.get("HABITAT_CORE_ROOT") or str(_HABITAT_CORE_ROOT)
 if _CORE not in _sys.path:
     _sys.path.insert(0, _CORE)
 
 from habitat_core import tool_ini as _tk  # noqa: E402
-
 
 # ========================= 用户配置（请修改） =========================
 # 1. 根目录（包含所有子文件夹，每个子文件夹内有 DWI0 和 DWI1）

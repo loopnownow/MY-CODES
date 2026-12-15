@@ -23,11 +23,19 @@ plot_global_habitat_diagnostics.py
 ----
 numpy, matplotlib, joblib, pandas, seaborn, scikit-learn（可选，用于复用函数）
 """
+from pathlib import Path
+
+_HABITAT_CORE_ROOT = next(
+    (_parent for _parent in Path(__file__).resolve().parents
+     if (_parent / "habitat_core").is_dir()),
+    None,
+)
+if _HABITAT_CORE_ROOT is None:
+    raise RuntimeError("habitat_core root not found; set HABITAT_CORE_ROOT")
+
 
 import os
 import sys
-from pathlib import Path
-
 # 添加项目根目录和必要目录到 sys.path 以解决 ModuleNotFoundError
 current_dir = Path(__file__).resolve().parent
 project_root = current_dir.parent
@@ -40,17 +48,16 @@ import pandas as pd
 import matplotlib.pyplot as plt
 import seaborn as sns
 import joblib
-from pathlib import Path
-
 # ---- 配置来自工程 settings.ini（--ini / --project / 向上查找）----
 import os as _os
 import sys as _sys
 
-_CORE = _os.environ.get("HABITAT_CORE_ROOT") or r"{or_codes}"
+_CORE = _os.environ.get("HABITAT_CORE_ROOT") or str(_HABITAT_CORE_ROOT)
 if _CORE not in _sys.path:
     _sys.path.insert(0, _CORE)
 
 from habitat_core import tool_ini as _tk  # noqa: E402
+
 
 
 # ============================================================

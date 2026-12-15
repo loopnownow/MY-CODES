@@ -1,6 +1,6 @@
 # =============================================================================
 # process_csv.py — 预测 CSV 关键词后处理
-# 运行方式：python {or_codes}\tools\vlm\medgemma\process_csv.py
+# 运行方式：python {CODES}\tools\habitat-pipeline\tools\vlm\medgemma\process_csv.py
 #
 # 路径口径：与 predict_medgemma.py 成对，输入输出都在 mlh_SIX\results\medgemma。
 #   输入   {lab_root}\pre-submit\mlh_SIX\results\medgemma\newpredictions.csv

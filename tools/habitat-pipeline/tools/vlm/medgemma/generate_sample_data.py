@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # =============================================================================
 # generate_sample_data.py — 生成合成样本数据（仅用于调试流程）
-# 运行方式：python {or_codes}\tools\vlm\medgemma\generate_sample_data.py
+# 运行方式：python {CODES}\tools\habitat-pipeline\tools\vlm\medgemma\generate_sample_data.py
 #
 # 用途：在没有真实皮肤数据时，生成合成的 JSONL 文件和占位图像，
 #       用于验证整个训练/评估流程端到端可运行。

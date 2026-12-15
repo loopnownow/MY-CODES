@@ -1,6 +1,6 @@
 # =============================================================================
 # predict_medgemma.py — MedGemma 批量预测（图片目录 → CSV）
-# 运行方式：python {or_codes}\tools\vlm\medgemma\predict_medgemma.py [--data-dir 目录] [--out CSV]
+# 运行方式：python {CODES}\tools\habitat-pipeline\tools\vlm\medgemma\predict_medgemma.py [--data-dir 目录] [--out CSV]
 #
 # 路径口径：全部绝对路径，锚定项目根，与当前工作目录无关。
 #   模型   E:\_models\medgemma-1.5-4b-it          （本地权重，只读）

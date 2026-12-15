@@ -7,11 +7,21 @@ yt_RDL_DD 的关键词在 settings.ini 里设为 ["habitat"]（其余工程为 a
 用法：python delete_files_by_keyword.py --project yt_RDL_DD [--execute]
 """
 from __future__ import annotations
+from pathlib import Path
+
+_HABITAT_CORE_ROOT = next(
+    (_parent for _parent in Path(__file__).resolve().parents
+     if (_parent / "habitat_core").is_dir()),
+    None,
+)
+if _HABITAT_CORE_ROOT is None:
+    raise RuntimeError("habitat_core root not found; set HABITAT_CORE_ROOT")
+
 
 import os
 import sys
 
-_CORE = os.environ.get("HABITAT_CORE_ROOT") or r"{or_codes}"
+_CORE = os.environ.get("HABITAT_CORE_ROOT") or str(_HABITAT_CORE_ROOT)
 _SHARED = os.path.join(_CORE, "tools", "cleanup", "_shared")
 for _p in (_SHARED, _CORE):
     if _p not in sys.path:

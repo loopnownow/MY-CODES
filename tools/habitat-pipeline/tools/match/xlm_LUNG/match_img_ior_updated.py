@@ -5,11 +5,21 @@
 用法：python match_img_ior_updated.py --project xlm_LUNG [--dry-run] [--output-dir ...]
 """
 from __future__ import annotations
+from pathlib import Path
+
+_HABITAT_CORE_ROOT = next(
+    (_parent for _parent in Path(__file__).resolve().parents
+     if (_parent / "habitat_core").is_dir()),
+    None,
+)
+if _HABITAT_CORE_ROOT is None:
+    raise RuntimeError("habitat_core root not found; set HABITAT_CORE_ROOT")
+
 
 import os
 import sys
 
-_CORE = os.environ.get("HABITAT_CORE_ROOT") or r"{or_codes}"
+_CORE = os.environ.get("HABITAT_CORE_ROOT") or str(_HABITAT_CORE_ROOT)
 _SHARED = os.path.join(_CORE, "tools", "match", "_shared")
 for _p in (_SHARED, _CORE):
     if _p not in sys.path:

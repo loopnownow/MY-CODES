@@ -12,17 +12,27 @@
 运行: 由 habitat_core 内各模块 import，不单独执行。
 """
 from __future__ import annotations
+from pathlib import Path
+
+_HABITAT_CORE_ROOT = next(
+    (_parent for _parent in Path(__file__).resolve().parents
+     if (_parent / "habitat_core").is_dir()),
+    None,
+)
+if _HABITAT_CORE_ROOT is None:
+    raise RuntimeError("habitat_core root not found; set HABITAT_CORE_ROOT")
+
 
 import configparser
 import json
 import os
-from pathlib import Path
 from typing import Any
+
 
 INI_NAME = "settings.ini"
 ENV_INI = "HABITAT_INI"
 ENV_CORE = "HABITAT_CORE_ROOT"
-DEFAULT_CORE_ROOT = r"{or_codes}"
+DEFAULT_CORE_ROOT = str(_HABITAT_CORE_ROOT)
 
 
 class SettingsNotFound(RuntimeError):

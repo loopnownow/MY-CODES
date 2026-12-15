@@ -22,6 +22,16 @@ match_img_roi.py (v2)
 用法:
   python match_img_roi.py
 """
+from pathlib import Path
+
+_HABITAT_CORE_ROOT = next(
+    (_parent for _parent in Path(__file__).resolve().parents
+     if (_parent / "habitat_core").is_dir()),
+    None,
+)
+if _HABITAT_CORE_ROOT is None:
+    raise RuntimeError("habitat_core root not found; set HABITAT_CORE_ROOT")
+
 
 import os
 import re
@@ -33,12 +43,11 @@ from difflib import SequenceMatcher
 import os as _os
 import sys as _sys
 
-_CORE = _os.environ.get("HABITAT_CORE_ROOT") or r"{or_codes}"
+_CORE = _os.environ.get("HABITAT_CORE_ROOT") or str(_HABITAT_CORE_ROOT)
 if _CORE not in _sys.path:
     _sys.path.insert(0, _CORE)
 
 from habitat_core import tool_ini as _tk  # noqa: E402
-
 
 # ============================== CONFIG（软编码，全部参数集中于此） ==============================
 CONFIG = _tk.get("MATCH_CONFIG")
