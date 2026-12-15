@@ -24,6 +24,7 @@
 | `vocab-harvest/` | 语料措辞计数：重建 IMRAD 段落层、统计句首/句尾短语；另含 glossary 索引生成器 | `harvest_sections.py`、`harvest_write_phrases.py`、`sync_glossary_index.py`；需 `GLOSSARY_ROOT`（`<GROK_ROOT>\_Library\glossary`，读 `banks\paras.jsonl`）与 `SKILLS_ROOT`（ban 词表），缺则 exit 1；`sync_glossary_index.py` 默认 dry-run，`--apply` 才写回 `index.csv` |
 | `draw-flowchart/` | STROBE 流程图生成（type A published / type A′ expanded；`--json` + `--out`，n-audit 缺数即非零） | `draw_strobe_flow.py`、`draw_strobe_flow_expanded.py`；项目常量留在课题 `ref/figure1_strobe.json` |
 | `visualization/` | 技能树可视化编译器（registry / runtime-flow / gates / ARCHITECTURE → typed IR → HTML） | `gen_visualization.py`；需 `SKILLS_ROOT`/`MY_SKILLS`，输出用 `--out` 或 `MY_SKILLS_VIZ_OUT`；需 `pyyaml` |
+| `lab-ste/` | Lab-STE 规范英文正例检查与单文件 `spec.html` 构建（数据在技能树 `05_manuscript/advanced/lab-ste/`） | `check_spec_examples.py`、`build_spec_html.py`；需 `SKILLS_ROOT`/`MY_SKILLS`，缺数据即非零退出；`build_spec_html.py` 需 `pyyaml` |
 | `stats-analysis/` | 统计假设程序化检查（正态性 / 方差 / 离群点） | `assumption_checks.py`；离线、stdlib |
 | `response-qc/` | 审稿回复包 QC：包一致性审计 + tone-polish 机械打磨 | `check_package_consistency.py`、`tone_polish_main.py`；MIT（AIPOCH）见 `LICENSE_NOTE.txt`；离线、stdlib |
 
