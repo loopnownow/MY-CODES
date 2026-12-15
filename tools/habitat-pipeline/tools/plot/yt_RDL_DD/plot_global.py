@@ -40,8 +40,6 @@ import sys
 current_dir = Path(__file__).resolve().parent
 project_root = current_dir.parent
 sys.path.append(str(project_root))
-sys.path.append(str(project_root / "habitat_pipeline"))
-sys.path.append(str(project_root / "utility"))
 
 import numpy as np
 import pandas as pd

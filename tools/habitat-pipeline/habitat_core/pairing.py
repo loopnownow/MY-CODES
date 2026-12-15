@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""pre/post 配对表解析（从 delta_habitat_pipeline/data_loader.py 并入）。
+"""pre/post 配对表解析。
 
 用途
 ----
