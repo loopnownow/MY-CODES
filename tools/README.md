@@ -1,4 +1,4 @@
-# MY-CODES\tools — 运维 / 加工脚本（02 席位脚本半的非算法部分）
+# MY-CODES\tools — 运维 / 加工脚本（全席位可执行层）
 
 算法库是 `modules/`（验证 CLI 在 `modules/validation/`）；本层放**能直接跑的数据加工与写稿辅助脚本**。
 2026-11-01 由资料库旧树 `_code` 迁入（MOVE 台账见本目录 `MOVED-tools-20261101.tsv`；`{DEL}` 原批已于 2026-11-13 移出）。
@@ -27,6 +27,24 @@
 | `lab-ste/` | Lab-STE 规范英文正例检查与单文件 `spec.html` 构建（数据在技能树 `05_manuscript/advanced/lab-ste/`） | `check_spec_examples.py`、`build_spec_html.py`；需 `SKILLS_ROOT`/`MY_SKILLS`，缺数据即非零退出；`build_spec_html.py` 需 `pyyaml` |
 | `stats-analysis/` | 统计假设程序化检查（正态性 / 方差 / 离群点） | `assumption_checks.py`；离线、stdlib |
 | `response-qc/` | 审稿回复包 QC：包一致性审计 + tone-polish 机械打磨 | `check_package_consistency.py`、`tone_polish_main.py`；MIT（AIPOCH）见 `LICENSE_NOTE.txt`；离线、stdlib |
+
+以下工具组不是 fine-id 目录名；`MY-CODES` 内容归 Loopnow（02 默认编码席位），本表列使用方，避免被当成无主代码。fine-id 同名工具组由 registry `code` 字段登记。
+
+| 工具组 | 使用方（fine-id / advanced / seat） |
+|---|---|
+| `habitat-pipeline/` | 02 `preprocess-imaging`（advanced delta-habitat） |
+| `lab-reference/` | 02 `preprocess-imaging`（scanner registry）；06 `self-review`（lab-ref audit） |
+| `lab-ste/` | 05 `vocab` local pack / advanced `lab-ste`（spec 示例检查与 HTML） |
+| `manuscript-qc/` | 05 advanced `process`（去 AI 改写保真 / 句长多样性） |
+| `office/` | 06 `track-changes`（Word pack/unpack/validate）；05 `journal-format-compliance` 复用 |
+| `orchestrator/` | 00 `gates.md`（G-05 style lint）；05 `style-qc` 复用 |
+| `response-qc/` | 07 `tighten-response`（包一致性 / tone-polish） |
+| `restore-from-summary/` | 02 advanced `restore-from-summary` |
+| `sync/` | 02 课题运维（`settings.ini` 对齐 / 批量重跑 / smoke）与仓库维护（CODE-MANIFEST） |
+| `templates/` | 02 advanced `coding`（软编码模板） |
+| `visualization/` | 00 运行期 / 技能树可视化；契约在 02 advanced `visualization` |
+| `vocab-harvest/` | 05 `vocab` local pack / advanced `vocab`（语料与 glossary 索引） |
+| `or-codes/` | 无技能入口；OR-CODES intake（`INTAKE-t2312u.md`），待决定去留 |
 
 ## 网络闸（`verify-refs` / `lit-fulltext`）
 

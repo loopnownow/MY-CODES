@@ -1,4 +1,4 @@
-# MY-CODES（可运行代码主库 / 02 席位脚本半）
+# MY-CODES（全席位可运行代码主库）
 
 2026-10-23 提升为**独立主库**；**2026-11-01 由 `stats-analysis` 更名为 `MY-CODES`**（GitHub 旧 URL 保留
 redirect）。技能 fine-id `stats-analysis` 与别名 `{CODES}` / `STATS_ROOT` **不随仓名改**，两者已解耦。
@@ -8,12 +8,10 @@ redirect）。技能 fine-id `stats-analysis` 与别名 `{CODES}` / `STATS_ROOT`
 | 仓 | 放什么 | 不放什么 |
 |---|---|---|
 | **MY-RULES** | 站立运营政策：本机布局、交付落点、新建禁区、网络红线、技能库契约 | 专业技能正文、可运行代码 |
-| **MY-SKILLS** | 专业技能（`NN_slug/base/` 能力正文 + `advanced/` 个人层 + `qc/` 门控标准），全部是 prose | 可运行的分析/清洗代码 |
-| **MY-CODES**（本仓） | 可运行代码：`modules/` 算法库（含 `modules/validation/` 验证 CLI）+ `tools/` 脚本 | 任何 skill 正文、患者数据、课题配置 |
+| **MY-SKILLS** | 专业技能（`NN_slug/base/` 能力正文 + `advanced/` 个人层 + `qc/` 门控标准），正文是 prose（`tests/` 除外） | 可运行代码 |
+| **MY-CODES**（本仓） | 可运行代码（全席位）：`modules/` 算法库（含 `modules/validation/` 验证 CLI）+ `tools/` 脚本 | 任何 skill 正文、患者数据、课题配置 |
 
-`MY-CODES` 是 **02_data-processing 席位的脚本半**：`MY-SKILLS/02_data-processing/` 说「怎么做、按什么规则」，
-本仓是它真正跑的那部分。技能正文引用本仓的路径别名（`{CODES}` / `{code_modules}` / `{code_model_validation}`），
-不 vendor 任何 `.py`。反方向同样成立：本仓不写 skill 规则，规则改动进 MY-SKILLS。
+`MY-CODES` 是**全席位的可运行代码层**：`MY-SKILLS` 说「怎么做、按什么规则」，本仓是各席位技能真正跑的那部分；`02_data-processing` 是默认编码席位，Loopnow 负责本仓内容、结构与 QC。技能正文引用本仓的路径别名（`{CODES}` / `{code_modules}` / `{code_model_validation}`），不 vendor 任何 `.py`。反方向同样成立：本仓不写 skill 规则，规则改动进 MY-SKILLS。
 
 ## 远端
 
@@ -28,7 +26,7 @@ redirect）。技能 fine-id `stats-analysis` 与别名 `{CODES}` / `STATS_ROOT`
 | 目录 | 角色 |
 |---|---|
 | `modules/` | 可复用算法库：`config` / `console`（含 `strobe/` 页；控制台已拆为 `schema_ui` / `settings_layer` / `preview` / `dryrun` / `run` / `serve` + `http_impl` 零注入）/ `stats` / `fmri` / `flowfigure` / `utils` / `validation`（验证 CLI，**不进 wheel**） |
-| `tools/` | 运维 / 加工脚本（`clean-data`（含 `impute_excel.py` / `mi_impute.py`）/ `sync` / `preprocess-imaging` / `fill-protocol` / `lab-reference` / `write-paper` / `revise` / `templates` / `orchestrator` / `office` / `verify-refs` / `lit-fulltext` / `manuscript-qc` / `vocab-harvest` / `response-qc` / `draw-flowchart` / `visualization` / `stats-analysis`）。索引与路径口径见 `tools/README.md`。2026-11-01 由资料库已退役旧树 `_code` 并入；`verify-refs` / `lit-fulltext`（P3-B）与 `manuscript-qc` / `vocab-harvest` / `response-qc`（P3-C）、`draw-flowchart` / `visualization` / `stats-analysis`（P3-A）同批从 MY-SKILLS 迁入。t2312u 吸收 OR-CODES 的独特代码与说明到 `tools/or-codes/`（见该夹 `INTAKE-t2312u.md`；不含第三方树与审计数据）。 |
+| `tools/` | 运维 / 加工脚本（全席位）；索引与路径口径见 `tools/README.md`。 |
 
 运行时要求 **Python ≥ 3.10**（`pyproject.toml` `requires-python`）。标准库 `tomllib` 仅 3.11+；3.10 下测试依赖可选 `tomli`（`pip install -e ".[dev]"`）。
 
