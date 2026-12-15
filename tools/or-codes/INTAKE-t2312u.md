@@ -2,6 +2,8 @@
 
 Lightweight harvest of unique **code and documentation** from the lab-local OR-CODES tree (WPS-cloud sibling of already-absorbed OR-RULES / OR-SKILLS). Source left in place; this is a copy, not a move.
 
+**Status (2026-12-15): retained as intake.** This tree has no skill entry and is not merged into `tools/habitat-pipeline/` or archived. Do not add new consumers or dependencies without an owner decision.
+
 Landed at `tools/or-codes/` (do not merge into `modules/` or overwrite `tools/habitat-pipeline/`).
 
 ## Included
