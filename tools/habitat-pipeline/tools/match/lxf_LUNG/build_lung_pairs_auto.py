@@ -2,7 +2,7 @@
 """生成 delta-habitat 配对表 lung_pairs_auto.csv（lung 211 例）。
 
 为什么需要
-    delta_habitat_pipeline/data_loader.load_patient_pairs 只认四列：
+    habitat_core.pairing.load_patient_pairs 只认四列：
     roi_path / img_path / name / exam（exam: 1=治疗前, 2=治疗后）。
     nnU-Net 输出的是 predTs/<pid>_pre.nii.gz 与 _post.nii.gz，需要拼成该格式。
     本脚本只写一张 CSV，不改名、不复制、不压缩任何影像。

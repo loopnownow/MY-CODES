@@ -55,14 +55,16 @@ import matplotlib.pyplot as plt
 import matplotlib.gridspec as gridspec
 from matplotlib.colors import ListedColormap
 
-# delta_habitat_pipeline 目录加入 sys.path，供 .nii 彩色导出中懒加载
-# registration.py（真实形变传播需复用其 ANTs 变换逻辑）
-_PIPELINE_DIR = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-    "delta_habitat_pipeline",
+# habitat_core 根路径；.nii 彩色导出会懒加载 habitat_core.registration。
+_HABITAT_ROOT = next(
+    (p for p in Path(__file__).resolve().parents if (p / "habitat_core").is_dir()),
+    None,
 )
-if _PIPELINE_DIR not in sys.path:
-    sys.path.insert(0, _PIPELINE_DIR)
+if _HABITAT_ROOT is None:
+    raise RuntimeError("habitat_core root not found; set HABITAT_CORE_ROOT")
+_CORE = os.environ.get("HABITAT_CORE_ROOT") or str(_HABITAT_ROOT)
+if _CORE not in sys.path:
+    sys.path.insert(0, _CORE)
 
 # ============================================================
 # 1. 配置区（置顶修改 — 只需改本区域）
@@ -393,7 +395,7 @@ def _rgb_array_to_sitk(rgb_arr: np.ndarray, reference: sitk.Image) -> sitk.Image
 def _find_ants_transform_files(reg_dir: str, patient_id: str) -> Optional[List[str]]:
     """
     在配准结果目录中查找 ANTs 正向变换文件，并按正确顺序排列（[Warp, Affine]）。
-    复用 delta_habitat_pipeline/pipeline.py 中 _load_transform_from_disk 的核心逻辑
+    复用配套流水线中 _load_transform_from_disk 的核心逻辑
     （不直接导入 pipeline.py，避免引入其重量级依赖链；此处独立实现同等逻辑）。
     """
     prefix = f"p{patient_id}_"
@@ -1535,7 +1537,7 @@ def export_habitat_warped_propagated_nii(
     override_config: Optional[Dict] = None,
 ) -> Optional[str]:
     """
-    Warped Habitat（真实形变传播版）：调用 delta_habitat_pipeline/registration.py
+    Warped Habitat（真实形变传播版）：调用 habitat_core.registration 的
     中的 propagate_masks()，复用已保存的 ANTs SyN 正向变换文件，对 t1 baseline
     Habitat masks 执行真正的形变传播，再叠加到 Registered 图像上做彩色可视化。
 
@@ -1572,7 +1574,7 @@ def export_habitat_warped_propagated_nii(
         return None
 
     try:
-        import registration as _reg_mod   # delta_habitat_pipeline/registration.py（懒加载，需 ants）
+        from habitat_core import registration as _reg_mod  # 懒加载，需 ants
     except ImportError as e:
         logger.warning(
             f"[HabitatWarped-Propagated-NII] 跳过 {patient_id}：无法导入 registration 模块"
@@ -1748,5 +1750,4 @@ def run_visualization(
 if __name__ == "__main__":
     # 执行可视化：显式传入 PATIENT_IDS（None 时才会自动发现全部患者）
     run_visualization(patient_ids=PATIENT_IDS)
-
 

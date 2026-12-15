@@ -26,7 +26,7 @@
 | `LASSO.py` | `{lab_root}\pre-submit\lxf_LUNG\results\radiomics\all\06_selected`、`…\all\05_delta\…`、`…\ref\code-gates\QC_train-beng-pipeline-507.csv` |
 | `line_ROC.py` | 同上；文档串为 raw docstring |
 
-`plot_individual.py` 的 `OUTPUT_ROOT = G:\LC\lxf_LUNG\results_xa`（逐例 `05_delta` 目录在 E:）；`generate_global_habitat.py` 的 `habitat_module_path = E:\lxf\delta_habitat_pipeline`（并入 `habitat_core` 后再改）。
+`plot_individual.py` 的 `OUTPUT_ROOT = G:\LC\lxf_LUNG\results_xa`（逐例 `05_delta` 目录在 E:）；`generate_global_habitat.py` 的 `habitat_module_path = {lab_root}\pre-submit\lxf_LUNG\ref\tmp\pipeline_ref`。
 
 ## 4 已知占位
 

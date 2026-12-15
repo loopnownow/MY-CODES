@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Delta（pre/post 变化量）特征计算与队列汇总（并入自 delta_habitat_pipeline）。
+"""Delta（pre/post 变化量）特征计算与队列汇总。
 
 与 core 的分工
 --------------

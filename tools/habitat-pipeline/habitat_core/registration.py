@@ -411,7 +411,7 @@ def register_all_sequences(reference_image: sitk.Image,
 # ═══════════════════════════════════════════════════════════════════
 
 # ═══════════════════════════════════════════════════════════════════
-#  生境掩膜传播（delta 流程用；并入自 delta_habitat_pipeline/registration.py）
+#  生境掩膜传播（delta 流程用）
 # ═══════════════════════════════════════════════════════════════════
 
 def propagate_masks(habitat_masks: list,

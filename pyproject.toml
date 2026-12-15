@@ -95,9 +95,6 @@ ignore = ["E501"]
 # F401: 模板脚手架预置 import 供使用者填写
 "tools/templates/soft_code_template.py" = ["F401"]
 # E402: 遗留 habitat 脚本先 sys.path.append 再 import workflow_utils / 本地模块
-"tools/habitat-pipeline/utility/expand_roi_5mm.py" = ["E402"]
-"tools/habitat-pipeline/utility/generate_global_habitat.py" = ["E402"]
-"tools/habitat-pipeline/utility/plot_global.py" = ["E402"]
 
 # t2312u: harvested lab scripts keep original style; do not auto-rewrite.
 "tools/habitat-pipeline/habitat_core/**" = ["E401", "E402", "E701", "E702", "E722", "E741", "F401", "F541", "F601", "F811", "F821", "F841"]

@@ -1,8 +1,7 @@
 # -*- coding: utf-8 -*-
-"""habitat_core：多参数生境影像组学流水线（8 个 G: 工程共用的一份实现）。
+"""habitat_core：多参数生境影像组学流水线（所有工程共用的一份实现）。
 
-原来每个工程各存一份完全相同的 habitat_pipeline/*.py，只有 config.py 的 3 行路径不同。
-现在代码只在这里一份，工程根只留 settings.ini。
+代码只在维护这一份，工程根只留 settings.ini。
 
 用法（工程目录内）：
     python -m habitat_core.pipeline --data <工程>\\habitat_pipeline\\combined.csv

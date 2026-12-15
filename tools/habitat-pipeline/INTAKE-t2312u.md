@@ -35,7 +35,7 @@ Public-copy edits (C1 / `test_public_path_policy.py`): lab-absolute roots rewrit
 ## Dedup notes (already in MY-CODES, not copied or not overwritten)
 
 - `tools/preprocess-imaging/t1vbm/` — see above; live copy is newer.
-- `habitat_pipeline/` / `delta_habitat_pipeline/` / `utility/` — historical Desktop.7z intake (t1727u). `habitat_core/` is a later shared-core + ini refactor; both coexist under this group, with no overwrite.
+- `habitat_pipeline/` / `delta_habitat_pipeline/` / `utility/` — historical Desktop.7z intake (t1727u), archived to `{DEL}`; `habitat_core/` is the current shared core.
 - Same *basename*, different SHA (thin shells or evolved copies, kept): `delete_files_by_keyword.py`, `match_img_ior_updated.py`, `expand_roi_5mm.py`, `log_reader.py`, and the `lxf_LUNG/radiomics/` helpers vs `tools/habitat-pipeline/utility/`.
 
 ## Registry

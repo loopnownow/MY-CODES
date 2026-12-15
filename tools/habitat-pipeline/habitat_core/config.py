@@ -1,8 +1,7 @@
 # -*- coding: utf-8 -*-
 """把 <工程>/settings.ini 读成模块级常量。
 
-与旧 habitat_pipeline/config.py 同名同义（旧文件每个工程一份，只有 3 行路径不同）。
-路径与全部参数现在只存在工程根的 settings.ini。
+路径与全部参数只存在工程根的 settings.ini。
 
 派生项（不写进 ini，改 OUTPUT_ROOT 自动跟随）：
   DIRS、HABITAT["global_model_path"]、HABITAT["pooled_features_path"]
