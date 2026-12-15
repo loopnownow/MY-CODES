@@ -10,13 +10,13 @@ Merged into `tools/habitat-pipeline/` (do not merge into `modules/` or overwrite
 
 | Source (relative to OR-CODES) | Action |
 |---|---|
-| `README.md`, `tools/README.md`, `external/README.md` | INCLUDE, C1-sanitized (`{or_codes}` / `{lab_root}` placeholders) |
+| `README.md`, `tools/README.md`, `external/README.md` | INCLUDE, C1-sanitized (`{CODES}\tools\habitat-pipeline` / `{lab_root}` aliases) |
 | `entry/` | INCLUDE (shared launchers) |
 | `habitat_core/` | INCLUDE (evolved shared library; same *basenames* as `tools/habitat-pipeline/` but **different SHA-256**, not a duplicate) |
 | `tools/**` unique scripts and their READMEs | INCLUDE, minus the exclusions below |
 | `tools/lxf_LUNG/timesfm/files.zip` | INCLUDE unzipped (`run_lung_recist_timesfm.py`, `extract_lung_features.py`, `config.yaml`, `README.md`); zip itself not committed |
 
-Public-copy edits (C1 / `test_public_path_policy.py`): lab-absolute roots rewritten to `{or_codes}` / `{lab_root}`; remaining module-level drive-letter defaults (for example `L:` / `G:` / `E:`) rewritten to `os.environ.get(<NAME>, "")`. `tools/audit/l_path_map.py` scan roots and the 20261121 project-rename map were stubbed to `[]` / `{}` (the map stays in the source tree).
+Public-copy edits (C1 / `test_public_path_policy.py`): lab-absolute roots rewritten to `{CODES}\tools\habitat-pipeline` / `{lab_root}` aliases; remaining module-level drive-letter defaults (for example `L:` / `G:` / `E:`) rewritten to `os.environ.get(<NAME>, "")`. `tools/audit/l_path_map.py` scan roots and the 20261121 project-rename map were stubbed to `[]` / `{}` (the map stays in the source tree).
 
 ## Excluded
 

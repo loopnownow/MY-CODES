@@ -44,8 +44,8 @@ CLEANUP_TARGET_DIR = _tk.get("CLEANUP_TARGET_DIR")   # 缺键直接报错
 调用时指定工程（三种等价写法）：
 
 ```powershell
-python "{or_codes}\tools\cleanup\zyp_OV\delete_files_by_keyword.py" --project zyp_OV
-python "{or_codes}\tools\cleanup\zyp_OV\delete_files_by_keyword.py" --ini G:\OC\zyp_OV\settings.ini
+python "{CODES}\tools\habitat-pipeline\tools\cleanup\zyp_OV\delete_files_by_keyword.py" --project zyp_OV
+python "{CODES}\tools\habitat-pipeline\tools\cleanup\zyp_OV\delete_files_by_keyword.py" --ini G:\OC\zyp_OV\settings.ini
 $env:HABITAT_PROJECT='zyp_OV'; python ...\delete_files_by_keyword.py
 ```
 
@@ -67,7 +67,7 @@ $env:HABITAT_PROJECT='zyp_OV'; python ...\delete_files_by_keyword.py
 ## 运行
 
 ```powershell
-python "{or_codes}\tools\match\fyh_CAC\match_img_ior_updated.py" --project fyh_CAC
+python "{CODES}\tools\habitat-pipeline\tools\match\fyh_CAC\match_img_ior_updated.py" --project fyh_CAC
 ```
 
 删除类脚本默认 dry-run，要真删必须显式关掉各自文件顶部的开关。

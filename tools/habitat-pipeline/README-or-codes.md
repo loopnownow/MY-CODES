@@ -3,7 +3,7 @@
 This is the **public MY-CODES copy** of unique lab-shared code and documentation, merged into `tools/habitat-pipeline/`.
 Intake inventory, inclusions, and exclusions: `INTAKE-t2312u.md`.
 T1 VBM already lives at `tools/preprocess-imaging/t1vbm/` (do not use the older OR snapshot).
-Lab-absolute paths in this copy were rewritten for the public-path policy (C1): `{or_codes}` / `{lab_root}` placeholders, and module-level drive defaults via `os.environ.get`.
+Lab-absolute paths in this copy were rewritten for the public-path policy (C1): `{CODES}\tools\habitat-pipeline` / `{lab_root}` aliases, and module-level drive defaults via `os.environ.get`.
 
 The original README text follows (paths sanitized).
 
@@ -43,7 +43,7 @@ The original README text follows (paths sanitized).
 
 | 内容 | 位置 |
 |---|---|
-| 代码（本树） | `{or_codes}` |
+| 代码（本树） | `{CODES}\tools\habitat-pipeline` |
 | 数据表 `combined.csv`、`ref\`、结果 `results\04–06`、`QC\` | `{lab_root}\<project>\` |
 | 处理后中间数据 `results\01–03`、`checkpoints`、模型与运行日志 | 处理后盘 `G:\<project>\results\`；另一处理后盘 `E:\<project>\results\`（等价，由 `settings.ini` 的 `OUTPUT_ROOT` 决定） |
 | 大模型权重（safetensors 等大件资产） | 模型盘 `E:\_models\`（如 `SkinVL-MM` / `medgemma-1.5-4b-it`）；不进 git、不留第二份副本 |
@@ -72,8 +72,8 @@ run_pipeline.bat                  # 跑流水线（数据取 ini）
 协议登记（一次性，当前用户，可撤销）：
 
 ```powershell
-python "{or_codes}\entry\config_server.py" --register-protocol
-python "{or_codes}\entry\config_server.py" --unregister-protocol
+python "{CODES}\tools\habitat-pipeline\entry\config_server.py" --register-protocol
+python "{CODES}\tools\habitat-pipeline\entry\config_server.py" --unregister-protocol
 ```
 
 安全约束：只监听 `127.0.0.1`；写配置与执行动作都要 `X-Token`（每次启动随机生成，仅存
@@ -121,7 +121,7 @@ python "{or_codes}\entry\config_server.py" --unregister-protocol
 不想用工程里的入口时，也可直接：
 
 ```powershell
-$env:PYTHONPATH = '{or_codes}'
+$env:PYTHONPATH = '{CODES}\tools\habitat-pipeline'
 $env:HABITAT_INI = 'G:\CC\fyh_CAC\settings.ini'
 python -m habitat_core.pipeline --data G:\CC\fyh_CAC\habitat_pipeline\combined.csv
 python -m habitat_core.tools.log_reader

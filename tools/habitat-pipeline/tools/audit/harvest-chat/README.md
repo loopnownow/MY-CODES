@@ -12,8 +12,8 @@
 
 ```powershell
 $env:PYTHONIOENCODING='utf-8'
-python -B {or_codes}\tools\audit\harvest-chat\chat_census.py --mark <session_id>
-python -B {or_codes}\tools\audit\harvest-chat\chat_census.py --since <session_id>
+python -B {CODES}\tools\habitat-pipeline\tools\audit\harvest-chat\chat_census.py --mark <session_id>
+python -B {CODES}\tools\habitat-pipeline\tools\audit\harvest-chat\chat_census.py --since <session_id>
 ```
 
 - `--mark`：把该会话标 `watermark=Y`；不给则取最新非 `harvest-op` 会话。

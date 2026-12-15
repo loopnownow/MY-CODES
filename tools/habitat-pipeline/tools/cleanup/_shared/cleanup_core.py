@@ -15,6 +15,16 @@
   * CSV 无有效 ID 时，真实删除模式直接终止（避免误以为清过）。
 """
 from __future__ import annotations
+from pathlib import Path
+
+_HABITAT_CORE_ROOT = next(
+    (_parent for _parent in Path(__file__).resolve().parents
+     if (_parent / "habitat_core").is_dir()),
+    None,
+)
+if _HABITAT_CORE_ROOT is None:
+    raise RuntimeError("habitat_core root not found; set HABITAT_CORE_ROOT")
+
 
 import argparse
 import csv
@@ -23,7 +33,7 @@ import re
 import sys
 
 # ---- 配置来自工程 settings.ini（--ini / --project / 向上查找）----
-_CORE = os.environ.get("HABITAT_CORE_ROOT") or r"{or_codes}"
+_CORE = os.environ.get("HABITAT_CORE_ROOT") or str(_HABITAT_CORE_ROOT)
 if _CORE not in sys.path:
     sys.path.insert(0, _CORE)
 

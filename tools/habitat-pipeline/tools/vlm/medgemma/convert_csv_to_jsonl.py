@@ -1,6 +1,6 @@
 # =============================================================================
 # convert_csv_to_jsonl.py — CSV 清单 → 训练/测试 JSONL
-# 运行方式：python {or_codes}\tools\vlm\medgemma\convert_csv_to_jsonl.py [--csv 路径]
+# 运行方式：python {CODES}\tools\habitat-pipeline\tools\vlm\medgemma\convert_csv_to_jsonl.py [--csv 路径]
 #
 # 路径口径：输入默认 {lab_root}\pre-submit\mlh_SIX\data\list.csv（只读；未提供则用 --csv 指定），
 # 输出统一走 config.TRAIN_JSONL / config.TEST_JSONL（G:\SCC\mlh_SIX\data\*.jsonl）。

@@ -44,6 +44,16 @@ python expand_roi_5mm.py --path "H:\thin\seg"    --img-root "H:\thin\main"    --
 # (v3) CSV 驱动模式：按 csv 的 img_path / roi_path 列逐条扩张（与 --path 二选一）
 python expand_roi_5mm.py --csv "{lab_root}\pre-submit\xlm_LUNG\habitat_pipeline\combined_2.csv" --use-gpu
 """
+from pathlib import Path
+
+_HABITAT_CORE_ROOT = next(
+    (_parent for _parent in Path(__file__).resolve().parents
+     if (_parent / "habitat_core").is_dir()),
+    None,
+)
+if _HABITAT_CORE_ROOT is None:
+    raise RuntimeError("habitat_core root not found; set HABITAT_CORE_ROOT")
+
 
 import argparse
 import os
@@ -174,7 +184,7 @@ _CUDA_ROOT = _fix_cuda_env()
 
 
 # 确保能找到共享模块（habitat_core）与同目录模块
-_CORE = os.environ.get("HABITAT_CORE_ROOT") or r"{or_codes}"
+_CORE = os.environ.get("HABITAT_CORE_ROOT") or str(_HABITAT_CORE_ROOT)
 if _CORE not in sys.path:
     sys.path.insert(0, _CORE)
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
@@ -190,13 +200,11 @@ from scipy import ndimage
 import os as _os
 import sys as _sys
 
-_CORE = _os.environ.get("HABITAT_CORE_ROOT") or r"{or_codes}"
+_CORE = _os.environ.get("HABITAT_CORE_ROOT") or str(_HABITAT_CORE_ROOT)
 if _CORE not in _sys.path:
     _sys.path.insert(0, _CORE)
 
 from habitat_core import tool_ini as _tk  # noqa: E402
-
-
 
 # ==================== 软编码配置（全部置顶，便于修改） ====================
 # 路径与基础设置

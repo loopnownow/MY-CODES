@@ -10,6 +10,16 @@
   * 一次只跑一个任务；输出写 <工程归档>\\ref\\tmp\\run-<时间>.log。
 """
 from __future__ import annotations
+from pathlib import Path
+
+_HABITAT_CORE_ROOT = next(
+    (_parent for _parent in Path(__file__).resolve().parents
+     if (_parent / "habitat_core").is_dir()),
+    None,
+)
+if _HABITAT_CORE_ROOT is None:
+    raise RuntimeError("habitat_core root not found; set HABITAT_CORE_ROOT")
+
 
 import json
 import os
@@ -20,15 +30,15 @@ import threading
 import time
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
 from typing import Any
 
 from ..ini_config import read_ini, write_ini
 from ..ini_sections import KEY_LABELS, READONLY_KEYS, SECTIONS
 
+
 HOST = "127.0.0.1"
 PORTS = list(range(8791, 8800))
-CORE = Path(os.environ.get("HABITAT_CORE_ROOT") or r"{or_codes}")
+CORE = Path(os.environ.get("HABITAT_CORE_ROOT") or str(_HABITAT_CORE_ROOT))
 LAB = Path(os.environ.get("LAB", ""))
 WEB_DIR = Path(__file__).resolve().parent
 STATE_DIR = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "habitat_core"

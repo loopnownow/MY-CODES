@@ -12,6 +12,16 @@ DKI 参数图计算脚本（trace-weighted 单方向数据）
 
 输出写入各患者目录内。
 """
+from pathlib import Path
+
+_HABITAT_CORE_ROOT = next(
+    (_parent for _parent in Path(__file__).resolve().parents
+     if (_parent / "habitat_core").is_dir()),
+    None,
+)
+if _HABITAT_CORE_ROOT is None:
+    raise RuntimeError("habitat_core root not found; set HABITAT_CORE_ROOT")
+
 
 # ── 配置区（软编码：修改此处即可，勿改下方逻辑）────────────────
 ROOT_DIR = _tk.get("FIT_DKI_ROOT_DIR")
@@ -34,12 +44,11 @@ from dipy.segment.mask import median_otsu
 import os as _os
 import sys as _sys
 
-_CORE = _os.environ.get("HABITAT_CORE_ROOT") or r"{or_codes}"
+_CORE = _os.environ.get("HABITAT_CORE_ROOT") or str(_HABITAT_CORE_ROOT)
 if _CORE not in _sys.path:
     _sys.path.insert(0, _CORE)
 
 from habitat_core import tool_ini as _tk  # noqa: E402
-
 
 # 输出文件清单（用于 dry run 预览）
 OUTPUT_FILES = ['brain_mask.nii.gz', 'S0.nii.gz', 'MD.nii.gz', 'MK.nii.gz',
