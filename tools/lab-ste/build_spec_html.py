@@ -4,7 +4,6 @@
 Single source of truth:
   * rules, tables, comment example  <- Lab-STE-SPEC.md
   * thresholds, profiles, slots     <- config.yaml
-  * latest change notes             <- CHANGELOG.md
 Run from the MY-CODES checkout (PowerShell):
     $env:SKILLS_ROOT = "<path to MY-SKILLS checkout>"
     python -B tools/lab-ste/build_spec_html.py
@@ -47,10 +46,9 @@ def _lab_ste_root(required):
     )
 
 
-ROOT = _lab_ste_root(("Lab-STE-SPEC.md", "config.yaml", "CHANGELOG.md"))
+ROOT = _lab_ste_root(("Lab-STE-SPEC.md", "config.yaml"))
 SPEC = ROOT / "Lab-STE-SPEC.md"
 CONFIG = ROOT / "config.yaml"
-CHANGELOG = ROOT / "CHANGELOG.md"
 OUT = ROOT / "spec.html"
 PAGE_TITLE = "Lab-STE controlled-language spec"
 # Rule groups shown as filter buttons: (key, label, id-prefix tuple)
@@ -254,14 +252,6 @@ def profiles_html(cfg):
     return f'<div class="scroll"><table><thead>{head}</thead><tbody>{"".join(rows)}</tbody></table></div>'
 
 
-def changelog_latest(text):
-    m = re.search(r"^##\s+(.+?)$(.*?)(?=^##\s|\Z)", text, re.S | re.M)
-    if not m:
-        return ""
-    items = [i[2:].strip() for i in m.group(2).splitlines() if i.startswith("- ")]
-    return f"<h4>{E(m.group(1))}</h4><ul>" + "".join(f"<li>{inline(i)}</li>" for i in items) + "</ul>"
-
-
 CSS = """
 :root{--bg:#fbfbfa;--fg:#1d2430;--mut:#5c6675;--line:#cfd5de;--box:#ffffff;--card:#ffffff;--acc:#2b6cb0;--ok:#2f855a;--no:#c05621;
 --must:#c53030;--should:#b7791f;--hint:#2b6cb0;--lv0:#e6f0fb;--lv1:#eaf6ee;--lv2:#fdf3df;--lv3:#f3e8f7;--code:#eef1f5;--warn:#fff4e5}
@@ -331,9 +321,8 @@ JS = """
 def main():
     spec = SPEC.read_text(encoding="utf-8")
     cfg = yaml.safe_load(CONFIG.read_text(encoding="utf-8"))
-    log = CHANGELOG.read_text(encoding="utf-8")
     rules = parse_rules(spec)
-    version, date = meta(spec, "Version"), meta(spec, "Date")
+    version = meta(spec, "Version")
     if str(cfg.get("version")) != version:
         print(f"WARNING: spec version {version} != config version {cfg.get('version')}")
 
@@ -351,8 +340,8 @@ def main():
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{E(PAGE_TITLE)} {E(version)}</title><style>{CSS}</style></head><body>
 <header><h1>{E(PAGE_TITLE)}</h1>
-<div class="sub">Version {E(version)} · {E(date)} · internal lab spec · not a translation or an excerpt of ASD-STE100 · this page is generated from Lab-STE-SPEC.md and config.yaml, do not hand-edit</div></header>
-<nav><div><a href="#flow">Flow</a><a href="#profiles">Profiles</a><a href="#rules">Rules</a><a href="#conflict">Conflicts</a><a href="#comment">Comments</a><a href="#dict">Dictionary</a><a href="#thr">Thresholds</a><a href="#metrics">Metrics</a><a href="#log">Changes</a>
+<div class="sub">Version {E(version)} · internal lab spec · not a translation or an excerpt of ASD-STE100 · this page is generated from Lab-STE-SPEC.md and config.yaml, do not hand-edit</div></header>
+<nav><div><a href="#flow">Flow</a><a href="#profiles">Profiles</a><a href="#rules">Rules</a><a href="#conflict">Conflicts</a><a href="#comment">Comments</a><a href="#dict">Dictionary</a><a href="#thr">Thresholds</a><a href="#metrics">Metrics</a>
 <button id="theme" type="button">Dark / light</button></div></nav>
 <main>
 <section><div class="note">Lab-STE governs "how to write so the text is detectable, fixable, and factually unchanged". It does not govern whether the statistics are correct, whether the references exist, or whether the ethics number is real. The rule body states only rules; every number lives in <code>config.yaml</code>.</div></section>
@@ -371,7 +360,6 @@ def main():
 <section id="thr"><h2>7. Thresholds (from config.yaml)</h2>{thresholds_html(cfg)}</section>
 <section id="metrics"><h2>8. Verification metrics</h2>{"".join(table_html(h, r) for h, r in metrics)}
 <p class="sub">Without metrics, thresholds cannot be changed. A semantic-preservation failure counts as a conflict layer 1-2 failure and may not be excused by an STE or de-AI score.</p></section>
-<section id="log"><h2>9. Changes in this version</h2><div class="card">{changelog_latest(log)}</div></section>
 </main>
 <footer>Lab-STE {E(version)} · single file, no external resources, readable and archivable offline.</footer>
 <script>{JS}</script></body></html>"""

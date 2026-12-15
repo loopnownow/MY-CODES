@@ -7,8 +7,7 @@
 |---|---|---|
 | `clean-data/` | Excel 清洗主链（tidy 合并/拆分/校验、插补、随访补齐、`_selftest` 夹具） | `setup_cln_only.py`、`tidy_complete.py`；`_selftest/README.md` 说夹具怎么造 |
 | `db-library/` | `_DataBase` 家族库建库 / 归档入库 / 散表归并 / 校验（`<family>\_db\<family>db`，`_share` 归档解入，三层去重 + sha256 台账） | `build_code_db.py`、`merge_tables.py`、`verify_db.py`；契约见 `{SKILLS}\…\db-library` |
-| `habitat-pipeline/` | Habitat 影像/表型流水线（多序列 + delta 双时点；`modules/` 之外，不与统计引擎合并） | `habitat_pipeline/`、`delta_habitat_pipeline/`、`utility/`；见 `INTAKE-t1727u.md` |
-| `or-codes/` | t2312u 从 OR-CODES 吸收的独特代码与说明（共享 `habitat_core`、entry、加工脚本、matlab 已在 `preprocess-imaging/t1vbm` 则不重复） | 见 `INTAKE-t2312u.md`；不含 `external/` 第三方树、`db-trim` 审计数据；保留为 intake（2026-12-15） |
+| `habitat-pipeline/` | Habitat 影像/表型流水线（多序列 + delta 双时点；t2312u OR-CODES 已合并；`modules/` 之外，不与统计引擎合并） | `habitat_pipeline/`、`delta_habitat_pipeline/`、`utility/`、`habitat_core/`、`entry/`、`tools/`、`external/`；见 `INTAKE-t1727u.md`、`INTAKE-t2312u.md` |
 | `sync/` | 课题侧同步与巡检：`settings.ini` 对齐、多课题批量重跑、smoke | `sync_modules.py`、`batch_rerun_pipelines.py`、`smoke_test.py`、`project-shim/` |
 | `preprocess-imaging/` | 影像预处理（`fmri/` 全 Python rs-fMRI 链、`t1vbm/` CAT12 XML 提取与测试；MATLAB 侧已于 t2651u 退役 park） | `fmri/run_preprocess.py`、`fmri/run_post_analysis.py`、`t1vbm/cat12_xml_extract.py` |
 | `fill-protocol/` | 伦理/方案模板的 Word 批量填充 | `docx_cell_replace.py`、`word_find_replace.py` |
@@ -44,7 +43,6 @@
 | `templates/` | 02 advanced `coding`（软编码模板） |
 | `visualization/` | 00 运行期 / 技能树可视化；契约在 02 advanced `visualization` |
 | `vocab-harvest/` | 05 `vocab` local pack / advanced `vocab`（语料与 glossary 索引） |
-| `or-codes/` | 已定保留为 intake（2026-12-15）；无技能入口；不新增依赖；合并/归档另议 |
 
 ## 网络闸（`verify-refs` / `lit-fulltext`）
 

@@ -1,6 +1,17 @@
-# habitat-pipeline (t1727u)
+# habitat-pipeline (t1727u + t2312u)
 
 Imported from `Downloads/Desktop.7z` (2026-11-07). **Not** part of the stats engine under `modules/` — keep here under `tools/habitat-pipeline/`.
+
+## OR-CODES import (t2312u)
+
+Merged here from the former top-level `tools/or-codes/` group. The original files are preserved:
+
+- `habitat_core/`, `entry/`, `tools/`, `external/` — OR-CODES code and docs; see `INTAKE-t2312u.md`.
+- `README-or-codes.md` — original OR-CODES README (public-copy wrapper at the top; source-tree paths in the body).
+
+Existing `habitat_pipeline/`, `delta_habitat_pipeline/` and `utility/` are kept. Same-basename variants are not byte-identical and were not overwritten.
+
+The public-copy placeholder `{or_codes}` in the imported source docs refers to this group. The scripts read `HABITAT_CORE_ROOT` for the live path; set it to this directory when running.
 
 ## Layout
 - `habitat_pipeline/` — multi-sequence habitat pipeline (config, load, preproc, register, habitat, radiomics, test)
