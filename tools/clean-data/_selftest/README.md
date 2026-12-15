@@ -1,7 +1,6 @@
-<!-- HISTORICAL 2026-10-23: archival path mentions below are not live SSOT. -->
-# clean-data/_selftest — 旧→新等价性核对工具
+# clean-data/_selftest — 等价性核对工具
 
-这些脚本用来证明 `clean-data/` 合并后的行为与旧脚本**逐格一致**。它们不是生产代码，
+这些脚本用于 `clean-data/` 输出的逐格等价性核对（与保存的参照输出比对）。它们不是生产代码，
 不参与 `clean-data/` 的运行链路。
 
 | 文件 | 用途 |
@@ -17,11 +16,10 @@
 
 ## 复现方式（lxj_AN，需真实数据）
 
-> 旧链脚本已不在磁盘上（`0del` 已清空），旧→新逐格核对已在合并时完成。
-> 下面只保留新链命令；`<scratch>\old` / `<scratch>\ssd_old` 放已有的参照输出。
+> `<scratch>\old` / `<scratch>\ssd_old` 放已有的参照输出。
 
 `lxj_AN` 的等价性核对需要 `%GROK_ROOT%\drafting\lxj_AN\ref\` 下的 3 个 `.xls`。
-把源文件复制到两个独立根目录（各自带 `ref\`），然后分别用旧脚本与新脚本跑：
+把源文件复制到 `<scratch>\new`（带 `ref\`），跑当前链后与参照输出比对：
 
 ```bat
 set PYTHONDONTWRITEBYTECODE=1
@@ -38,11 +36,11 @@ python _selftest\xlsx_diff.py <scratch>\old\lxj_AN_complete.xlsx <scratch>\new\l
 
 ```bat
 set PYTHONDONTWRITEBYTECODE=1
-:: modules 包由 tidy_*.py 内的 STATS_ROOT 自行解析（默认 GitHub\stats-analysis），无需 PYTHONPATH
+:: modules 包由 tidy_*.py 内的 STATS_ROOT 自行解析（默认仓库根），无需 PYTHONPATH
 python _selftest\make_ssd_fixtures.py <scratch>\ssd_old
 xcopy /E /I <scratch>\ssd_old <scratch>\ssd_new
 
-:: 新链
+:: 当前链
 set ORAD_ROOT=<scratch>\ssd_new
 set SSD_ROOT=<scratch>\ssd_new
 python %GROK_ROOT%\_GitHub\MY-CODES\tools\clean-data\tidy_merge.py    --profile ssd
@@ -56,7 +54,7 @@ python _selftest\xlsx_diff.py <scratch>\ssd_old\clinical_recovery\clinical_real_
 `impute` 与 `split` 需要各自的 `SSD_DTI_IVIM_ROOT` / `SSD_DKI_ROOT`（夹具里是
 `DTI_IVIM_SRC` 与 `DTI_OUT`/`DKI_OUT`），见 `clean-data/README.md` 的"等价性验证"一节。
 
-### 边界用例（都做过旧→新逐格核对）
+### 边界用例（均经逐格核对）
 
 ```bat
 :: ① 可选列整列缺失
@@ -67,7 +65,7 @@ python _selftest\make_c4_ws_orphan.py <scratch>\ssd_old
 python _selftest\make_nat_case.py <scratch>\ssd_old
 ```
 
-每个用例都要把 `<scratch>\ssd_old` 复制成 `<scratch>\ssd_new` 再跑新链，与参照输出比对，
+每个用例都要把 `<scratch>\ssd_old` 复制成 `<scratch>\ssd_new` 再跑当前链，与参照输出比对，
 最后比 `clinical_real_merged.xlsx`、`clinical_filled_paper_aware.xlsx`、`source_long.csv`。
 
 > 把 `ORAD_ROOT` 指到夹具目录是为了让 `GROK_ROOT\0del`（插补备份）落在工作区内；

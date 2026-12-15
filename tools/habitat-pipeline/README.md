@@ -1,29 +1,21 @@
-# habitat-pipeline (t1727u + t2312u)
+# habitat-pipeline
 
-Imported from `Downloads/Desktop.7z` (2026-11-07). **Not** part of the stats engine under `modules/` — keep here under `tools/habitat-pipeline/`.
+**Not** part of the stats engine under `modules/` — keep here under `tools/habitat-pipeline/`.
 
-## OR-CODES import (t2312u)
+## OR-CODES 目录
 
-Merged here from the former top-level `tools/or-codes/` group. The original files are preserved:
-
-- `habitat_core/`, `entry/`, `tools/`, `external/` — OR-CODES code and docs; see `INTAKE-t2312u.md`.
+- `habitat_core/`, `entry/`, `tools/`, `external/` — OR-CODES code and docs.
 - `README-or-codes.md` — original OR-CODES README (public-copy wrapper at the top; source-tree paths in the body).
 
-Existing `habitat_pipeline/`, `delta_habitat_pipeline/` and `utility/` are kept. Same-basename variants are not byte-identical and were not overwritten.
-
 The scripts read `HABITAT_CORE_ROOT` for the live path; set it to this directory when running. A missing or unset variable resolves to this group root.
+
+Current work uses `habitat_core/`, `entry/`, and `tools/`. The `habitat_pipeline/`, `delta_habitat_pipeline/`, and `utility/` trees are kept for compatibility.
 
 ## Layout
 - `habitat_pipeline/` — multi-sequence habitat pipeline (config, load, preproc, register, habitat, radiomics, test)
 - `delta_habitat_pipeline/` — delta/timepoint habitat pipeline (paired timepoints)
-  - 历史分叉：与 `habitat_pipeline/` 同名的 7 个模块（config/data_loader/habitat/pipeline/preprocessing/radiomics/registration）已各自演化，**暂不合并**；新改动只进 `habitat_pipeline/`，delta_ 仅保留历史行为（t1823u 记录）。
+  - 与 `habitat_pipeline/` 同名的 7 个模块（config/data_loader/habitat/pipeline/preprocessing/radiomics/registration）**暂不合并**；新改动只进 `habitat_pipeline/`，`delta_` 保留独立行为。
 - `utility/` — helpers (ROI expand, matching, viz, LASSO helper, ROC line, log reader, validate_delta_habitat, …)
 
-## Dedup note
-Compared against MY-CODES `modules/` and `pre-submit/lxf_PP` by filename + SHA-256.
-- No exact SHA matches.
-- Same *basename* only: `pipeline.py` / `radiomics.py` exist under `modules/` but are a different package (stats console engine) — **do not merge into modules/**.
-
-## lxf_PP
-Related note parked at `pre-submit/lxf_PP/ref/code-gates/Desktop7z-habitat-pipeline-t1727u.md`
-(relative to `{lab_root}`).
+## 与 `modules/` 的边界
+`pipeline.py` / `radiomics.py` exist under `modules/` but are a different package (stats console engine) — **do not merge into modules/**.

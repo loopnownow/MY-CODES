@@ -4,8 +4,8 @@
 重绘图、敏感性模拟使用。输出**恒为 SYNTHETIC**（复现的是报表统计量，不是测量值），每行 `SYNTHETIC=1`，
 README sheet 写明「不得冒充实测」。
 
-首个用例：`re.xlsx`（mT2 / mT1 / mFA / mADC / GA / SINBAD / Age / BMI；n=56：Pos 23 / Neg 13 / Ctrl 20；
-Sheet1 = 51 人子集）。2026-11-11 由 `{DEL}\_by-function\re-restore-20261111` 提炼。
+用例：`re.xlsx`（mT2 / mT1 / mFA / mADC / GA / SINBAD / Age / BMI；n=56：Pos 23 / Neg 13 / Ctrl 20；
+Sheet1 = 51 人子集）。
 
 ## 文件
 

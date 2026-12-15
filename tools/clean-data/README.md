@@ -31,13 +31,11 @@
 | `align_cln_to_rad.py` | cln 对齐 rad ID + 多源空白填充（门禁；默认 xlm_LG，可改 CONFIG） |
 | `fill_cln_from_supplement.py` | 从补充表/2nd sheet 填 cln 空白（门禁；默认 xlm_LG） |
 | `setup_cln_only.py` | clin-only ID + settings.ini（默认 wkl_UGIB） |
-| `_selftest/` | 旧→新等价性夹具（测试用，非课题子工程） |
+| `_selftest/` | 等价性夹具（测试用，非课题子工程） |
 
-统计/验证 CLI 在算法库 **`%GROK_ROOT%\_GitHub\MY-CODES\modules\validation\`**（`compare_val_modes.py`、`downsample_train.py`、`split_leakage_check.py`、`radiology_audit.py`、`recalc_xlsx.py`），见该目录 `README.md`。算法包本体 `%GROK_ROOT%\_GitHub\MY-CODES\modules\`（2026-10-25 起 `_code` 副本退役）。
+统计/验证 CLI 在算法库 **`%GROK_ROOT%\_GitHub\MY-CODES\modules\validation\`**（`compare_val_modes.py`、`downsample_train.py`、`split_leakage_check.py`、`radiology_audit.py`、`recalc_xlsx.py`），见该目录 `README.md`。算法包本体 `%GROK_ROOT%\_GitHub\MY-CODES\modules\`。
 
 病历 / HIS 抽取脚本在 `..\clinical-data-extraction\`。
-
-已删除的课题子目录：`yt_RDL/`、`lxf_RP/`、`lya_WML/`、`wkl_UGIB/`、`zyp_OV/`。
 
 ## 快速开始
 

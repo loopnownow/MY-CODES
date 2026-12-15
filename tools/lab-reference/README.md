@@ -1,14 +1,8 @@
 # lab-reference (fine_id: fill-protocol)
 
-
-
-Rehomed 2026-10-23 from `_code\_infra\lab-reference\`.
-
-
-
 Scripts that build (a) lab reference-ranges workbook and (b) imaging-scanner
 
-parameter registry under `%GROK_ROOT%\_Library\scanner-registry\` (live xlsx; t1553u).
+parameter registry under `%GROK_ROOT%\_Library\scanner-registry\` (live xlsx).
 
 
 
@@ -33,4 +27,3 @@ python %GROK_ROOT%\_GitHub\MY-CODES\tools\lab-reference\scanner_registry_build.p
 
 
 Text extraction reuses `05-manuscript\write-paper\docx_extract.py`.
-
