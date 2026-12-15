@@ -2,9 +2,9 @@
 
 Lightweight harvest of unique **code and documentation** from the lab-local OR-CODES tree (WPS-cloud sibling of already-absorbed OR-RULES / OR-SKILLS). Source left in place; this is a copy, not a move.
 
-**Status (2026-12-15): retained as intake.** This tree has no skill entry and is not merged into `tools/habitat-pipeline/` or archived. Do not add new consumers or dependencies without an owner decision.
+**Status (2026-12-15): merged into `tools/habitat-pipeline/`.** The top-level `tools/or-codes/` group is gone; the code and docs live under `habitat-pipeline/` (`habitat_core/`, `entry/`, `tools/`, `external/`, plus `README-or-codes.md`). No skill entry. Do not add new consumers or dependencies without an owner decision.
 
-Landed at `tools/or-codes/` (do not merge into `modules/` or overwrite `tools/habitat-pipeline/`).
+Merged into `tools/habitat-pipeline/` (do not merge into `modules/` or overwrite same-basename legacy files).
 
 ## Included
 
@@ -35,7 +35,7 @@ Public-copy edits (C1 / `test_public_path_policy.py`): lab-absolute roots rewrit
 ## Dedup notes (already in MY-CODES, not copied or not overwritten)
 
 - `tools/preprocess-imaging/t1vbm/` — see above; live copy is newer.
-- `tools/habitat-pipeline/` — historical Desktop.7z intake (t1727u). `habitat_core/` here is a later shared-core + ini refactor, kept as a separate tree.
+- `habitat_pipeline/` / `delta_habitat_pipeline/` / `utility/` — historical Desktop.7z intake (t1727u). `habitat_core/` is a later shared-core + ini refactor; both coexist under this group, with no overwrite.
 - Same *basename*, different SHA (thin shells or evolved copies, kept): `delete_files_by_keyword.py`, `match_img_ior_updated.py`, `expand_roi_5mm.py`, `log_reader.py`, and the `lxf_LUNG/radiomics/` helpers vs `tools/habitat-pipeline/utility/`.
 
 ## Registry

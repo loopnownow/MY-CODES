@@ -1,6 +1,6 @@
-# tools/or-codes — harvested unique code and docs from OR-CODES (t2312u)
+# OR-CODES — harvested unique code and docs (t2312u)
 
-This is the **public MY-CODES copy** of unique lab-shared code and documentation.
+This is the **public MY-CODES copy** of unique lab-shared code and documentation, merged into `tools/habitat-pipeline/`.
 Intake inventory, inclusions, and exclusions: `INTAKE-t2312u.md`.
 T1 VBM already lives at `tools/preprocess-imaging/t1vbm/` (do not use the older OR snapshot).
 Lab-absolute paths in this copy were rewritten for the public-path policy (C1): `{or_codes}` / `{lab_root}` placeholders, and module-level drive defaults via `os.environ.get`.

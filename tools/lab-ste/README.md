@@ -19,6 +19,6 @@ python -B tools/lab-ste/build_spec_html.py
 | 脚本 | 作用 |
 |---|---|
 | `check_spec_examples.py` | 检查 `Lab-STE-SPEC.md` 中每个英文正例（`EN-*` / `AI-L01`）是否只用已批准词表、默认锁定表或示例假定的项目锁词；有失败即 exit 1 |
-| `build_spec_html.py` | 从 `Lab-STE-SPEC.md`、`config.yaml`、`CHANGELOG.md` 构建单文件 `spec.html`（输出到解析到的 lab-ste 数据目录；无外部资源）；需 PyYAML（`pip install pyyaml`） |
+| `build_spec_html.py` | 从 `Lab-STE-SPEC.md`、`config.yaml` 构建单文件 `spec.html`（输出到解析到的 lab-ste 数据目录；无外部资源）；需 PyYAML（`pip install pyyaml`） |
 
 `build_spec_html.py` 按 LF 写字节，不随平台转换行尾。
