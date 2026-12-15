@@ -1,6 +1,6 @@
 # db5t —— 五表库（1+N）门禁与审计工具
 
-从 pilot 批次 `{RAW}\_lab\db-runtime\db5t-pilot-20261124\` 迁入（现行库根优先 `{RAW}\Family`），供后续家族复用。
+现行库根优先 `{RAW}\Family`，供后续家族复用。
 **派生物一律落 `{RAW}\_lab\db-runtime\gates\`**（`gate.log` / `orphan_ids_*.csv` / `ref_project_missing.md` / `cutover_blockers.md` / `AUDIT-12.md`）：库根与批次树里不建 `_work`，只留交付物（`<slug>db`、`目录说明.md`、收口的 `map.csv`）。
 **判据只此一份**：不要在批次目录里改副本，改动过 PR，改这里。
 
@@ -28,7 +28,7 @@
 | `migrate_ec_ihc.py` | EC 免疫组化拆列：12 marker × (定性 + `_pct`) + `ihc_p53_state` + `ihc_panel_raw`（26 列，`ALTER ADD` 表尾）；文本列与病理正文「免疫组化」段合并、编码列只补空位；缺省 dry-run，`--apply` 先备份 |
 | `ec_name_backfill.py` | EC `id.name` → `name_pinyin`（拼音大写单空格）+ `identity_state` 置 resolved（`keyed_partial` 与有姓名者）；`subject_label` 一字节不动、`id_status` 不变；缺省 dry-run，`--apply` 先备份 |
 | `gen_readme.py` | 生成 `<leaf>/目录说明.md`（幂等，由各 build 收尾调用） |
-| `schema-v1.md` | SCHEMA 的仓库权威副本；`mkschema.py` 默认从这里生成 `schema.sql`（不再读批次副本——`.Del` 下那份是历史快照，DDL 相同时只差注释） |
+| `schema-v1.md` | SCHEMA 的仓库权威副本；`mkschema.py` 默认从这里生成 `schema.sql` |
 | `schema.sql` | `schema-v1.md` 的机器可读产物（`@section family` / `@section project`），`newdb.py` 据此建库；**不要手改** |
 
 ## 用法
@@ -87,4 +87,4 @@ D97 立刻判「真混合」。"
 
 ## 不在这里的东西
 
-各家族的 `build_<fam>.py` 不迁入：它们编码的是**该数据集的具体判断**（谁是身份键、哪列是日期、哪些 sheet 是副本）。放进来会让「通用工具」变成「21 个家族的特例合集」。工具负责判据，build 负责事实。
+各家族的 `build_<fam>.py` 不在本目录：它们编码的是**该数据集的具体判断**（谁是身份键、哪列是日期、哪些 sheet 是副本）。放进来会让「通用工具」变成「21 个家族的特例合集」。工具负责判据，build 负责事实。

@@ -25,7 +25,7 @@
 | `lxf_LUNG\qc\` | 3 个：`delete_files_by_keyword.py` / `folds_files_match.py` / `log_reader.py` | lxf_LUNG | 旧 QC 脚本（与 `cleanup\` 及 `habitat_core\tools\log_reader.py` 不是同一份，按工程保留） |
 | `lxf_LUNG\clinical\` | 9 个：`extract_beng1_file.py` / `extract_beng1_fold .py` / `compress_patient_data.py` / `extract_jinshan_data.py` / `supplement_cln.py` / `query_patient.py` / `convert_dcm2nii.py` / `csv_IDs_proc_tool.py` / `extract_ct_info.py` | lxf_LUNG | 三中心临床抽取与文本整理；路径均绝对，未用 `__file__` / cwd；`query_patient.py` 为 HIS 抓取**唯一实现**（`--mode category` 按 24 类抓历史报告对比，`--mode recent` 为旧的最近 N 条） |
 | `convert\` | `decompress_niigz.py` / `convert_dcm2nii.py` / `diocmdir.py` | 通用 | `.nii.gz` 批量解压 / DICOM→NIfTI / DICOMDIR 按 **PatientID**（非姓名）整理目录，去 PHI |
-| `extract\` | `collect_txt_info.py` / `csv_IDs_proc_tool.py` / `extract_IDs.py` / `extract_LSTlesion_data.py` | 通用 | txt 字段汇总 / CSV 聚合清理压缩 / 出院小结解析 / LST 报告病灶提取（HIS 抓取已并入 `lxf_LUNG\clinical\query_patient.py`，此处不再留副本） |
+| `extract\` | `collect_txt_info.py` / `csv_IDs_proc_tool.py` / `extract_IDs.py` / `extract_LSTlesion_data.py` | 通用 | txt 字段汇总 / CSV 聚合清理压缩 / 出院小结解析 / LST 报告病灶提取（HIS 抓取在 `lxf_LUNG\clinical\query_patient.py`） |
 | `file_ops\` | `copy_files.py` | 通用 | 按关键词把一级子目录文件复制到另一根（原 brain_nii_ZJL/HE_nii_ly 两份同构脚本合并，参数化） |
 | `lst\` | `LST_T2WI.m` | 通用 | SPM LST 病灶分割批处理（`root_dir` 参数化；原两份合并取增强版） |
 | `radiomics\` | `extract_features.py` / `pictologics_extract.py` / `README.md` | 通用 | pyradiomics / pictologics 特征提取；**变体由 ini/CLI 控制**，见该夹 README |
@@ -71,4 +71,3 @@ python "{CODES}\tools\habitat-pipeline\tools\match\fyh_CAC\match_img_ior_updated
 ```
 
 删除类脚本默认 dry-run，要真删必须显式关掉各自文件顶部的开关。
-

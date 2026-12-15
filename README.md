@@ -1,9 +1,9 @@
 # MY-CODES（全席位可运行代码主库）
 
-2026-10-23 提升为**独立主库**；**2026-11-01 由 `stats-analysis` 更名为 `MY-CODES`**（GitHub 旧 URL 保留
-redirect）。技能 fine-id `stats-analysis` 与别名 `{CODES}` / `STATS_ROOT` **不随仓名改**，两者已解耦。
+本仓是**独立主库**，仓名 `MY-CODES`。技能 fine-id `stats-analysis` 与别名 `{CODES}` / `STATS_ROOT`
+**不随仓名改**，两者解耦。
 
-## 三仓分工（2026-10-27 站立）
+## 三仓分工
 
 | 仓 | 放什么 | 不放什么 |
 |---|---|---|
@@ -15,7 +15,7 @@ redirect）。技能 fine-id `stats-analysis` 与别名 `{CODES}` / `STATS_ROOT`
 
 ## 远端
 
-`origin` = `https://github.com/loopnownow/MY-CODES.git`（**public**；旧名 `stats-analysis` 已 redirect）。
+`origin` = `https://github.com/loopnownow/MY-CODES.git`（**public**）。
 默认分支 `main`；推送 / fetch / 改可见性都属**联网动作**，须当轮点名才做。
 
 - 公网可读：不要把本机绝对路径、未发表课题代号、具体分析变量名写进代码、用例或文档。
@@ -50,16 +50,11 @@ pip install -e ".[test]"    # 全量 pytest 的最小集合（等同 dev,swap-st
 | `mi-forest` | `miceforest`、`lightgbm<4.7` | **测试不需要**：只有 `method="miceforest"` 才用；`lightgbm<4.7` 是上游兼容 pin（miceforest 6.0.5 调 `Booster.__inner_predict(0)`，4.7 去掉了该参数，issue #104 未修） |
 | `shap` | `shap` | **测试不需要**：`modules/stats/shap_analysis.py` 在函数内部懒导入，未装时 `DO_SHAP` 分支不启用 |
 
-## 与 `_code` 的关系（该层 2026-11-01 整层退役）
-
-```
-<this-repo>/modules                         ← 运行时真源 + git（唯一）
-_code                                       ← 2026-11-01 P4 退役（壳/索引移 {DEL}，台账 MOVED-_code.tsv）
-```
+## 运行时真源
 
 - **本仓是运行时的唯一真源**：各课题 `ref/settings.ini` 的 `MODULES_DIR` 指向本仓 `modules/`。`MODULES_DIR` 不是目录时 console 与 `import modules` 直接报错，不回退。
 - 改算法 → 直接改本仓 → `git commit`；需要远端时再 `git push`（须点名）。
-- **不再有 `--promote` / 镜像同步**：旧 `sync_modules.py --promote` 已删除，`sync_modules.py --check` 也不再存在。
+- 没有 `--promote` / 镜像同步。
 
 实验根目录用环境变量 `GROK_ROOT`（未设置时本机 lab 有冻结默认）；算法库根用 `STATS_ROOT` 或 `MODULES_DIR`。
 
@@ -82,6 +77,6 @@ PYTHONDONTWRITEBYTECODE=1 python -B -m pytest -q -p no:cacheprovider
 - 本仓只放代码与测试，**不放**患者数据、`ref/settings.ini`、项目稿。
 - `__pycache__` / `*.pyc` / `*.egg-info` 由 `.gitignore` 挡住，不要提交。
 - 公网仓：示例课题名用 `demo_study`；路径用相对路径或 `GROK_ROOT` / `STATS_ROOT` / `PROJECT_ROOT` / `RAD_MODULES`。
-- **Public-path policy (C1)**：README、代码注释、测试夹具优先写 env / 相对路径 / 示例名；不要把本机绝对盘符（如 lab drive under `MyProjects`，旧名 `0Grok`）散落到公开路径。唯一文档化的 lab 例外是 `modules.config.paths.DEFAULT_GROK_ROOT`（`GROK_ROOT` 未设时的冻结回退；`modules.console.paths` 只做 re-export）。Lab 拓扑与 `{CODES}` / `{code_modules}` 以 `{RULES}\paths.yaml` 为 SSOT，本仓不另起一套。
+- **Public-path policy (C1)**：README、代码注释、测试夹具优先写 env / 相对路径 / 示例名；不要把本机绝对盘符（如 lab drive under `MyProjects`）散落到公开路径。唯一文档化的 lab 例外是 `modules.config.paths.DEFAULT_GROK_ROOT`（`GROK_ROOT` 未设时的冻结回退；`modules.console.paths` 只做 re-export）。Lab 拓扑与 `{CODES}` / `{code_modules}` 以 `{RULES}\paths.yaml` 为 SSOT，本仓不另起一套。
   - 算法库默认值**不在模板里写死**：`modules/console/project.html` 只留 `__MODULES_DEFAULT__` 占位，`serve` 时由 `http_impl.py` 注入 `json.dumps(str(MODULES_ROOT))`（同一范式已在用的 `__CONSOLE_TOKEN__`）；因此换机器不用改文件。`console.override.example.json` 同样只放空模板。
-  - 守卫：`modules/tests/test_public_path_policy.py` 的 `LAB_ABS` **同时**盖住单反斜杠与转义成两个反斜杠两种写法（旧版只认单反斜杠，JSON/JS 里转义过的路径因此一直漏网），并起服务实测 `/project.html` 已被注入。除 `ALLOW_FILES`（`paths.py` 的 lab 回退）外，另有 `LOCAL_STATE_FILES` 例外：`console.override.json` / `console.port.json` / `console.projects.json` 是 console 运行时自己写的**本机会话态**，已被 `.gitignore` 忽略，不属于仓库内容。
+  - 守卫：`modules/tests/test_public_path_policy.py` 的 `LAB_ABS` **同时**盖住单反斜杠与转义成两个反斜杠两种写法（JSON/JS 里转义过的路径也覆盖），并起服务实测 `/project.html` 已被注入。除 `ALLOW_FILES`（`paths.py` 的 lab 回退）外，另有 `LOCAL_STATE_FILES` 例外：`console.override.json` / `console.port.json` / `console.projects.json` 是 console 运行时自己写的**本机会话态**，已被 `.gitignore` 忽略，不属于仓库内容。

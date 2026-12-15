@@ -1,9 +1,6 @@
 # db-library — 家族库建库 / 归档入库 / 散表归并 / 校验
 
 `_DataBase` 家族 SQLite 库、`__zip` 归档与「散表 → 单工作簿」的现役脚本。
-2026-11-09 由 `{DEL}\_by-function\2026-11-db-sqlite\build_code_db.py`、
-`2026-11-16family\build_family_db.py`、`2026-11-mhe-split\sweep_five_20261109.py`
-提炼而来；DDL 与三层去重算法与原脚本逐字一致，逻辑抽到 `db_core.py` 共用。
 
 ## 文件
 
@@ -34,7 +31,7 @@
 - 叶内只留 `目录说明.md`；唯一例外 `MHE_PA/lx_MHE_1` 的 PHI 表（见 `LEAF_EXCEPTIONS`）。
 - 原件移 `{RAW}\_lab\db-runtime\<batch>\originals\<code>\<family>\<leaf>\<叶内相对路径>`，
   台账逐行 sha256 + kind。
-- **三根约定（2026-11-11，A1）**：`db_core.DEL` = `{DEL}`；`DEL_ROOT` = `{DEL}\harvested`
+- **三根约定**：`db_core.DEL` = `{DEL}`；`DEL_ROOT` = `{DEL}\harvested`
   （**台账 / 历史**，批次搬进终弃档后 `verify_db` 仍能找到）；`WORK_ROOT` = `{RAW}\_lab\db-runtime`（可用环境变量 `DB_RUNTIME` 覆盖）
   （**新批次写入位**，不再默认写 `{DEL}`）。取批次目录用 `core.batch_dir(name)`；
   回放历史批次用 `core.find_batch(name)`（依次找 `WORK_ROOT` → `DEL_ROOT` → `<name>__bulk-*`）。
@@ -45,9 +42,9 @@
 > **禁止**在未获用户当轮点名时写入 `{RAW}`（建库、移原件、
 > `--apply` 均属写盘）。所有 `--apply` / `--move` 均须点名；缺省 dry-run。
 
-## 库布局：legacy 7 表 vs core-6t（2026-11-13 起两套并存）
+## 库布局：legacy 7 表 vs core-6t
 
-家族库在 2026-11-13 由 `db-qc-20261113/step5` 迁成 **core-6t** 骨架，代码两套都写：
+家族库采用 **core-6t** 骨架，代码两套都写：
 
 | 布局 | 实表 | 兼容视图 | 写入路径 |
 |---|---|---|---|
@@ -63,7 +60,7 @@
   实体键 → `person` + `person_key`（主键 `(id_type,id_value)` 全局唯一，跨 project 复用同一人；
   `priority` 见 `core.ID_PRIO`：全院号 10 > 影像号 20 > 门诊号 30 > 住院号 40 > 病理号 50 >
   医技号 60 > patient 65 > id 70 > 样本编号 80 > 编号 85 > 其它 90）。
-- PHI：缺省明文入库（DB-QC v1.5 放行 fact 层明文，D21 仅 P2）；`Ingestor(..., mask_phi=True)`
+- PHI：缺省明文入库；`Ingestor(..., mask_phi=True)`
   或 `sweep_tables.py --mask-phi` 把 `身份证|电话|手机|邮箱|地址` 值写成 `P+sha256(salt+值)[:12]`
   （salt 缺省 `{RAW}\_lab\db-runtime\db-qc\phi-salt.txt`，见 `core.phi_salt`）；
   按家族口径选用（RDL 等），姓名 / 住院号 / 门诊号 / 影像号仍明文。
@@ -136,7 +133,7 @@ python -B tools/db-library/verify_db.py --db "{RAW}/MHE_AN/_PHI/MHE_ANdb"
 - `ADAPTERS` 键 = 项目名；`--project` 还接受叶 slug（`ly_SCH` / `zar_PCOS3D`）或家族名
   （`SCH` / `PCOS` / `OC`）；未注册项目会列出可用键并退出。
 - 默认输出 `<batch>/staging/<项目>_merged_<stamp>.xlsx`；`--out` 可改，但目标落在
-  `_DataBase` 内时必须显式 `--in-db`（复制回叶根，旧行为）或 `--into <db>`（增量入库），
+   `_DataBase` 内时必须显式 `--in-db`（复制回叶根）或 `--into <db>`（增量入库），
   否则拒绝执行。
 - `--apply`：生成 → 原件移 `<batch>/originals/<project>/`（记台账
   `<batch>/MERGE-MOVED-<stamp>.tsv`，列 `fam src rel dst size_B sha256_12 moved_at`）

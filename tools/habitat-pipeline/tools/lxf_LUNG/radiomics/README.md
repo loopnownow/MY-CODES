@@ -1,6 +1,6 @@
 # lxf_LUNG\radiomics · 组学加工脚本
 
-> 2026-11-16 从 `E:\lxf\utility\` 整体迁入（工程侧 `utility\` 已撤）。自研脚本，非上游。
+> 自研脚本，非上游。
 
 ## 1 清单
 
@@ -17,16 +17,16 @@
 
 本组脚本用**文件顶部常量**，未走 `habitat_core.tool_ini`：这批脚本属 lxf_LUNG，该工程流水线仍是 `config.py` 驱动（未 INI 化）。等工程并入 `settings.ini` 后，把顶部常量换成 `_tk.get()` 即可，逻辑不动。
 
-## 3 路径映射（2026-11-16 迁移时实际改的）
+## 3 路径映射
 
-| 脚本 | 旧 | 新 |
-|---|---|---|
-| `generate_global_habitat.py` | `E:\lxf\0old_files\train` | `G:\LC\lxf_LUNG\old_train` |
-| `plot_global.py` | `E:\lxf\0old_files\train\xa\*` | `G:\LC\lxf_LUNG\old_train\xa\*` |
-| `LASSO.py` | `results_xa/06_selected`、`G:\LC\lxf_LUNG\results_xa\05_delta\…`、`E:\lxf\QC_train.csv` | `{lab_root}\pre-submit\lxf_LUNG\results\radiomics\all\06_selected`、`…\all\05_delta\…`、`…\ref\code-gates\QC_train-beng-pipeline-507.csv` |
-| `line_ROC.py` | 同上三处 + 文档串 | 同上；文档串改 raw docstring |
+| 脚本 | 路径 |
+|---|---|
+| `generate_global_habitat.py` | `G:\LC\lxf_LUNG\old_train` |
+| `plot_global.py` | `G:\LC\lxf_LUNG\old_train\xa\*` |
+| `LASSO.py` | `{lab_root}\pre-submit\lxf_LUNG\results\radiomics\all\06_selected`、`…\all\05_delta\…`、`…\ref\code-gates\QC_train-beng-pipeline-507.csv` |
+| `line_ROC.py` | 同上；文档串为 raw docstring |
 
-未改：`plot_individual.py` 的 `OUTPUT_ROOT = G:\LC\lxf_LUNG\results_xa`（该树仍在 E:，逐例 `05_delta` 目录只在 E:）；`generate_global_habitat.py` 的 `habitat_module_path = E:\lxf\delta_habitat_pipeline`（等并入 `habitat_core` 后再改）。
+`plot_individual.py` 的 `OUTPUT_ROOT = G:\LC\lxf_LUNG\results_xa`（逐例 `05_delta` 目录在 E:）；`generate_global_habitat.py` 的 `habitat_module_path = E:\lxf\delta_habitat_pipeline`（并入 `habitat_core` 后再改）。
 
 ## 4 已知占位
 
@@ -34,4 +34,4 @@
 
 ## 5 校验
 
-6 个脚本 `ast.parse` + `-W error::SyntaxWarning` 全过；`line_ROC.py` 文档串已改 raw（否则 `\M`、`\a` 会被当转义）。
+6 个脚本 `ast.parse` + `-W error::SyntaxWarning` 全过；`line_ROC.py` 文档串用 raw docstring（否则 `\M`、`\a` 会被当转义）。
