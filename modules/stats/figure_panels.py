@@ -482,10 +482,10 @@ def build_outcome_panels(out_dir: str | None = None) -> None:
     else:
         print("  ⚠ panel_calibration: DO_CALIBRATION off — skip", flush=True)
     if bool(getattr(cfg, "DO_SHAP", False)):
-        stitch_row(
-            [p("shap_bar.png"), p("shap_summary.png")],
-            "panel_shap", out_dir,
-        )
+        _shap_src = [p("shap_bar.png"), p("shap_summary.png")]
+        if not stitch_row(_shap_src, "panel_shap", out_dir) and _exists(p("panel_shap.png")):
+            print("  ⚠ panel_shap: 本轮无新源图，PNG/panel_shap.png 是上一轮旧件（勿入稿）",
+                  flush=True)
     else:
         print("  ⚠ panel_shap: DO_SHAP off — skip", flush=True)
     km_pair = [p("km_overall.png"), p("km_by_combined_risk.png")]

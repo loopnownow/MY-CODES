@@ -38,6 +38,8 @@ from modules.pipeline_core import (
     _subgroup_val_mode,
     _validation_radscore,
     nri_old_arms,
+    nri_new_label,
+    nri_pair_new_specs,
     resolve_model_frame,
     _maybe_td_rocs,
     _parse_pairwise,
@@ -781,9 +783,13 @@ def phase_advanced(ctx: PipelineContext) -> Optional[Dict[str, Any]]:
     train_clin_feat = ctx.train_clin_feat
     run_status = ctx.run_status
     advanced_info = None
-    if not bool(getattr(cfg, "DO_ADVANCED", True)):
-        print("  DO_ADVANCED=False — skip DAG / SHAP / mediation.")
+    _do_advanced = bool(getattr(cfg, "DO_ADVANCED", True))
+    _do_shap = bool(getattr(cfg, "DO_SHAP", False))
+    if not (_do_advanced or _do_shap):
+        print("  DO_ADVANCED=False & DO_SHAP=False — skip DAG / SHAP / mediation.")
     else:
+        if not _do_advanced:
+            print("  DO_ADVANCED=False — DAG / mediation skipped; SHAP follows DO_SHAP.")
         try:
             # ClinicalScore：用 train 最终临床模型在全 train 上预测（对齐长度）
             clin_score_tr_full = None
@@ -902,6 +908,65 @@ def _restore_agreement_frame(clin, cox, needed):
     return clin, [], missing
 
 
+def _agreement_reverse_maps(cols) -> Dict[str, Dict[float, str]]:
+    """阅片一致性用列的「数值码 → 标签」反查表（OUTCOME_BINARIZE / TEXT_ENCODE / CLIN_LEVEL_MAPS）。"""
+    from modules.stats import data_io as _dio
+    from modules.stats import text_encode as _te
+
+    binz = getattr(cfg, "OUTCOME_BINARIZE", None)
+    binz = binz if isinstance(binz, dict) else {}
+    try:
+        manual = _te.normalize_spec()
+    except Exception:
+        manual = {}
+    levels = getattr(_dio, "CLIN_LEVEL_MAPS", None) or {}
+    out: Dict[str, Dict[float, str]] = {}
+    for col in (cols or []):
+        rev: Dict[float, str] = {}
+        for src in (binz.get(col), manual.get(col), levels.get(col)):
+            if not isinstance(src, dict):
+                continue
+            for k, v in src.items():
+                try:
+                    rev[float(v)] = str(k)
+                except (TypeError, ValueError):
+                    continue
+        if rev:
+            out[str(col)] = rev
+    return out
+
+
+def _decode_agreement_columns(frame, cols) -> Any:
+    """把阅片一致性要用的数值列反查回标签，与原文阅片列同尺度。
+
+    cox_clin 保留原文，而金标准（结局列）在建模表里已是 0/1；阅片列仍是原文。
+    两种尺度混在一张表里，readers-vs-gold 的准确率与 kappa 会恒为 0。
+    """
+    if frame is None or not len(getattr(frame, "columns", [])):
+        return frame
+    revs = _agreement_reverse_maps([c for c in (cols or []) if c in frame.columns])
+    if not revs:
+        return frame
+    out = frame
+    changed: List[str] = []
+    for col, rev in revs.items():
+        if not pd.api.types.is_numeric_dtype(out[col]):
+            continue
+        s = pd.to_numeric(out[col], errors="coerce")
+        if int(s.notna().sum()) == 0:
+            continue
+        if out is frame:
+            out = frame.copy()
+        out[col] = [rev.get(float(v), v) if pd.notna(v) else v for v in s]
+        changed.append(col)
+    if changed:
+        print(
+            "  reader_agreement: 数值列反查为标签（与阅片列同尺度）: "
+            + ", ".join(changed)
+        )
+    return out
+
+
 def phase_reader_agreement(ctx: PipelineContext) -> Any:
     """读者一致性（DO_READER_AGREEMENT）。
 
@@ -931,6 +996,7 @@ def phase_reader_agreement(ctx: PipelineContext) -> Any:
                     + ",".join(_restored)
                     + " restored from cox_clin (SKIP-dropped on modeling frame)"
                 )
+            _agree_clin = _decode_agreement_columns(_agree_clin, _needed)
             if _unresolved:
                 raise RuntimeError(
                     "reader agreement columns missing from both modeling frame and "
@@ -1722,8 +1788,16 @@ def _combined_features(cc):
     ]
     if extra_roc:
         print(f"  Extra ROC/NRI/DCA cols (not required in nomogram): {', '.join(extra_roc)}")
+        _missing_extra = [
+            c for c in extra_roc if c not in data.train.clin.columns
+        ]
+        if _missing_extra:
+            print("  ⚠ Extra ROC/NRI/DCA cols not in clinical sheet (ignored): "
+                  f"{', '.join(_missing_extra)}")
     elif reader_col:
         print(f"  Reader comparator (ROC/NRI only, not in nomogram): {reader_col}")
+    if reader_col and reader_col not in data.train.clin.columns:
+        print(f"  ⚠ READER_COMPARE_COL not in clinical sheet (ignored): {reader_col}")
     if not cc.has_rs:
         _score_label = ""
     elif list(cc.tr_scores) == ["RadScore"]:
@@ -2100,20 +2174,28 @@ def _combined_nri(cc):
             _score_vecs if isinstance(_score_vecs, dict)
             else ({"RadScore": _score_vecs} if _score_vecs is not None else {})
         )
+        # 阅片配对：NRI_MODEL_OLD / NRI_MODEL_NEW 一一对应时逐对比较
+        # （Reader1_without → Reader1_with、Reader2_without → Reader2_with），
+        # 不再把两个新模型合成一个模型对上每一侧。
+        _new_per_arm, _paired = nri_pair_new_specs(new_spec, arms)
+        if _paired:
+            print(f"  NRI/IDI pairing: old/new 一一对应（{len(arms)} 对）")
         for i, arm in enumerate(arms):
+            new_arm = _new_per_arm[i]
+            new_label = nri_new_label(new_arm)
             label = arm[0] if len(arm) == 1 else ", ".join(arm)
             slug = _nri_slug(label)
             try:
                 print(
                     f"  NRI/IDI layer={layer_name} apparent={apparent}  "
-                    f"old={arm} new={new_spec}"
+                    f"old={arm} new={new_arm}"
                     + (f"  reader={reader}" if reader else "")
                 )
                 p_old = _spec_to_prob(
                     arm, p_c_n, p_r_n, p_comb_n, score_probs=score_probs,
                 )
                 p_new = _spec_to_prob(
-                    new_spec, p_c_n, p_r_n, p_comb_n, score_probs=score_probs,
+                    new_arm, p_c_n, p_r_n, p_comb_n, score_probs=score_probs,
                 )
                 if p_old is not None and p_new is not None:
                     nri_one = nri_from_probs(
@@ -2133,7 +2215,7 @@ def _combined_nri(cc):
                         score_payload=score_vecs,
                     )
                     x2 = resolve_model_frame(
-                        new_spec, frame_clin, train_clin_feat,
+                        new_arm, frame_clin, train_clin_feat,
                         frame_rad, side_name="NRI_NEW",
                         score_payload=score_vecs,
                     )
@@ -2195,6 +2277,7 @@ def _combined_nri(cc):
                     "nri": nri_one,
                     "idi": idi_one,
                     "old_label": label,
+                    "new_label": new_label,
                     "chord_file": chord_file,
                     "idi_file": idi_file,
                 })

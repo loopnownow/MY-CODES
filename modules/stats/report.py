@@ -771,6 +771,8 @@ def _nri_idi_section_html(combined_info: Optional[Dict[str, Any]], out_dir: str)
         name0 = str(gmap.get(0, "Negative"))
         name1 = str(gmap.get(1, "Positive"))
         old_label = _nri_old_label(block if isinstance(block, dict) else {})
+        _raw_new = (block or {}).get("new_label") if isinstance(block, dict) else ""
+        new_label = str(_raw_new or "").strip() or "Combined"
         layer = ""
         apparent = False
         cutoff_txt = ""
@@ -794,7 +796,7 @@ def _nri_idi_section_html(combined_info: Optional[Dict[str, Any]], out_dir: str)
         if cutoff_txt:
             note += f" Risk cutoffs: {cutoff_txt}."
         parts = [
-            f'<section><h2>F. NRI / IDI ({_esc(old_label)} → Combined)</h2>',
+            f'<section><h2>F. NRI / IDI ({_esc(old_label)} → {_esc(new_label)})</h2>',
             f'<p class="note">{_esc(note)}</p>',
         ]
         rows = []
@@ -1781,6 +1783,15 @@ def _shap_enabled() -> bool:
     return bool(getattr(cfg, "DO_SHAP", False))
 
 
+def _shap_produced(advanced_info) -> bool:
+    """本轮真的产出了 SHAP（advanced_info["shap"] 非空）。
+
+    只按 DO_SHAP + 文件存在判断，会把上一轮遗留的 panel_shap.png 当成本轮结果
+    贴进 HTML；因此这里再要求本轮 advanced_info 里确有 SHAP 输出。
+    """
+    return bool(isinstance(advanced_info, dict) and advanced_info.get("shap"))
+
+
 def _internal_holdout() -> bool:
     """训练比例 < 1，或指定了拆分列，才有内部 test。比例为 1 时没有 test。"""
     if str(getattr(cfg, "SPLIT_COL", "") or "").strip():
@@ -1820,7 +1831,7 @@ def _figures_section_html(
     if nomo_cal:
         parts.append(nomo_cal)
         any_fig = True
-    if _shap_enabled() and _f_exists("panel_shap.png", out_dir):
+    if _shap_enabled() and _shap_produced(advanced_info) and _f_exists("panel_shap.png", out_dir):
         parts += ["<h3>SHAP</h3>", _img_tag("panel_shap.png", "SHAP panel", out_dir)]
         any_fig = True
         parts.extend(_shap_inline_html(advanced_info, out_dir))

@@ -157,6 +157,46 @@ def nri_old_arms(spec, readers: Optional[List[str]] = None,
     return [items]
 
 
+_NRI_MODEL_DISPLAY = {
+    "combined": "Combined", "comb": "Combined",
+    "clinical": "Clinical", "clin": "Clinical",
+    "radscore": "RadScore", "rad": "RadScore",
+}
+
+
+def nri_pair_new_specs(spec, arms) -> tuple[list, bool]:
+    """把 NRI_MODEL_NEW 拆到每个旧模型侧。
+
+    旧模型是新模型的前身时（Reader1_without_nomo → Reader1_with_nomo、
+    Reader2_without_nomo → Reader2_with_nomo），两侧名单一一对应，逐对比较；
+    否则所有侧共用同一个新模型（旧行为）。
+
+    返回 ``(每个旧模型侧的新模型, 是否逐对)``。
+    """
+    arms = list(arms or [])
+    items = [spec] if isinstance(spec, str) else list(spec or [])
+    paired = (
+        len(arms) > 1
+        and len(items) == len(arms)
+        and all(len(a) == 1 for a in arms)
+    )
+    if paired:
+        return [[x] for x in items], True
+    return [spec for _ in arms], False
+
+
+def nri_new_label(spec) -> str:
+    """NRI 新模型在结果页标题里的显示名（combined → Combined）。"""
+    toks = [
+        str(x).strip()
+        for x in ([spec] if isinstance(spec, str) else list(spec or []))
+        if str(x).strip()
+    ]
+    if len(toks) == 1:
+        return _NRI_MODEL_DISPLAY.get(toks[0].lower(), toks[0])
+    return ", ".join(toks) or "Combined"
+
+
 def _spec_to_prob(spec, p_clin, p_rad, p_comb, score_probs=None):
     """Map NRI_MODEL_* to locked probability vectors. None → caller refits.
 

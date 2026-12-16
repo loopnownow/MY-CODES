@@ -4,7 +4,9 @@ from __future__ import annotations
 import numpy as np
 
 from modules.config.outcome import inherited_nri_old_is_explicit
+from modules.config.outcome import inherited_nri_new_is_explicit
 from modules.pipeline_core import nri_old_arms
+from modules.pipeline_core import nri_new_label, nri_pair_new_specs
 from modules.stats.nri_cir import _normalize_nri_cutoff, nri_from_probs
 
 
@@ -46,10 +48,45 @@ def test_reader_pair_splits_and_clinical_columns_stay_one():
     assert nri_old_arms(["clinical"], readers=[]) == [["clinical"]]
 
 
+def test_nri_new_pairs_with_old_when_aligned():
+    """阅片前后配对：old/new 一一对应 → 逐对；否则各侧共用一个新模型。"""
+    arms = [["Reader1_without_nomo"], ["Reader2_without_nomo"]]
+    paired, is_paired = nri_pair_new_specs(
+        ["Reader1_with_nomo", "Reader2_with_nomo"], arms,
+    )
+    assert is_paired is True
+    assert paired == [["Reader1_with_nomo"], ["Reader2_with_nomo"]]
+
+    shared, is_paired2 = nri_pair_new_specs(["combined"], arms)
+    assert is_paired2 is False
+    assert shared == [["combined"], ["combined"]]
+    # 只有一个旧模型侧时也不配对
+    one, is_paired3 = nri_pair_new_specs(
+        ["Reader1_with_nomo"], [["Reader1_without_nomo"]],
+    )
+    assert is_paired3 is False
+    assert one == [["Reader1_with_nomo"]]
+
+
+def test_nri_new_label_display():
+    assert nri_new_label(["combined"]) == "Combined"
+    assert nri_new_label(["Clinical"]) == "Clinical"
+    assert nri_new_label(["Reader1_with_nomo"]) == "Reader1_with_nomo"
+    assert nri_new_label("combined") == "Combined"
+
+
 def test_explicit_public_nri_old_is_kept_when_outcome_uses_default():
     assert inherited_nri_old_is_explicit(["Reader_1", "Reader_2"]) is True
     assert inherited_nri_old_is_explicit(["clinical"]) is False
     assert inherited_nri_old_is_explicit([]) is False
+
+
+def test_explicit_public_nri_new_is_kept_when_outcome_uses_default():
+    """outcome 带 OUTCOME_READER_COMPARE 时不得覆盖显式写下的 NRI 新模型。"""
+    assert inherited_nri_new_is_explicit(["Reader_with_nomo"]) is True
+    assert inherited_nri_new_is_explicit(["radscore"]) is True
+    assert inherited_nri_new_is_explicit(["combined"]) is False
+    assert inherited_nri_new_is_explicit([]) is False
 
 
 def test_reader2_section_follows_reader1(monkeypatch):
@@ -174,4 +211,3 @@ def test_resolve_model_frame_accepts_rad_score_name(monkeypatch):
     )
     assert list(frame.columns) == ["CTA"]
     assert frame["CTA"].tolist() == [0.5, 0.2, 0.9]
-

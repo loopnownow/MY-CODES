@@ -375,6 +375,7 @@ def test_report_hides_combined_heading_when_off(monkeypatch):
 
 
 def test_report_hides_dca_and_shap_when_off(tmp_path, monkeypatch):
+    """DO_SHAP 开、但本轮没有 SHAP 输出时，不得把上一轮的 panel_shap 贴进 HTML。"""
     from modules.stats import report as rp
 
     png = tmp_path / "PNG"
@@ -401,6 +402,26 @@ def test_report_hides_dca_and_shap_when_off(tmp_path, monkeypatch):
     monkeypatch.setattr(rp.cfg, "TRAIN_RATIO", 0.7, raising=False)
     split = rp._figures_section_html(str(tmp_path))
     assert "DCA (train | test)" in split
+
+
+def test_report_hides_stale_shap_panel_when_no_shap_this_run(tmp_path, monkeypatch):
+    from modules.stats import report as rp
+
+    png = tmp_path / "PNG"
+    png.mkdir()
+    (png / "panel_shap.png").write_bytes(b"png")
+    monkeypatch.setattr(rp.cfg, "DO_SHAP", True, raising=False)
+    monkeypatch.setattr(rp.cfg, "DO_ROC", False, raising=False)
+    monkeypatch.setattr(rp.cfg, "DO_DCA", False, raising=False)
+    monkeypatch.setattr(rp.cfg, "DO_NOMOGRAM", False, raising=False)
+    monkeypatch.setattr(rp.cfg, "DO_CALIBRATION", False, raising=False)
+
+    stale = rp._figures_section_html(str(tmp_path), advanced_info={"shap": None})
+    assert "SHAP" not in stale
+    fresh = rp._figures_section_html(
+        str(tmp_path), advanced_info={"shap": {"method": "SHAP LinearExplainer"}},
+    )
+    assert "SHAP" in fresh
 
 
 def test_td_roc_panels_place_train_left_of_test(tmp_path, monkeypatch):
