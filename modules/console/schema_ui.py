@@ -31,7 +31,6 @@ from modules.console.schema import (
     SECTION_OF,
     _ADDSELECT_LABEL,
     _COLUMN_MULTI,
-    _LABEL_DISPLAY_CANDS,
     _MODEL_CHOICES,
 )
 
@@ -269,9 +268,9 @@ def _uniq_keep_str(seq) -> list[str]:
     return out
 
 def implicit_skip_cols(settings: dict[str, Any]) -> list[str]:
-    """ID / 结局列 / Group 默认跳过，不进 Table 1 和 nomogram。姓名只在 LABEL_COL 指向时跳过。"""
+    """ID / 结局列 / Group 默认跳过，不进 Table 1 和 nomogram。标签列 = ID 列。"""
     cols: list[str] = []
-    for k in ("CLIN_ID_COL", "LABEL_COL"):
+    for k in ("CLIN_ID_COL",):
         v = str(settings.get(k) or "").strip()
         if v:
             cols.append(v)
@@ -897,47 +896,6 @@ def _widget_for(key: str, value: Any, sheets: list[str], clin_cols: list[str],
             opts = [str(value)] + opts
         field["options"] = opts
     return field
-
-def suggest_label_col(clin_cols: list[str], clin_id: str, current: str) -> str:
-    """LABEL_COL ≠ CLIN_ID_COL。配置写成同一列但表里另有姓名列时改用姓名列。"""
-    cols = [str(c) for c in (clin_cols or [])]
-    colset = set(cols)
-    cid = str(clin_id or "").strip()
-    cur = str(current or "").strip()
-    if cur and cur in colset and cur != cid:
-        return cur
-    for c in _LABEL_DISPLAY_CANDS:
-        if c in colset and c != cid:
-            return c
-    if cid.lower() in {
-        "patientid", "patient_id", "id", "record_id", "file_id", "label",
-    }:
-        for c in ("Name", "name"):
-            if c in colset and c != cid:
-                return c
-    if cur and cur in colset:
-        return cur
-    if cid and cid in colset:
-        return cid
-    for c in ("Name", "name", "label"):
-        if c in colset:
-            return c
-    return cur
-
-def apply_label_col_suggestion(settings: dict[str, Any], clin_cols: list[str]) -> str | None:
-    """若应改 LABEL_COL，写入 settings 并返回新列名。"""
-    if not clin_cols:
-        return None
-    sug = suggest_label_col(
-        clin_cols,
-        str(settings.get("CLIN_ID_COL") or ""),
-        str(settings.get("LABEL_COL") or ""),
-    )
-    cur = str(settings.get("LABEL_COL") or "")
-    if sug and sug != cur:
-        settings["LABEL_COL"] = sug
-        return sug
-    return None
 
 def build_schema(settings: dict[str, Any], sheets: list[str] | None = None,
                  clin_cols: list[str] | None = None,

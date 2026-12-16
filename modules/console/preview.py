@@ -28,6 +28,20 @@ _PREVIEW_CACHE = _state.PREVIEW_CACHE  # 与 console 同一份 dict（测试断�
 _PREVIEW_HEAD_ROWS = 5
 _PREVIEW_WIDE_COLS = 40  # 宽表（>40 列）预览只读前 40 列，避免整张组学矩阵进内存
 
+# Standard v1 workbook sheets: meta/phi/changelog are non-statistical. phi is
+# fixed sensitive data: never read, offered to a statistical role, or exposed.
+NON_STAT_SHEETS = frozenset({"meta", "changelog", "dict"})
+PHI_SHEET = "phi"
+
+
+def is_phi_sheet(name: str) -> bool:
+    return str(name or "").strip().lower() == PHI_SHEET
+
+
+def is_non_stat_sheet(name: str) -> bool:
+    low = str(name or "").strip().lower()
+    return low == PHI_SHEET or low in NON_STAT_SHEETS
+
 def project_xlsx_names(proj: Path) -> list[str]:
     """工程根的可选 xlsx（相对路径按工程根显示）。"""
     return [
@@ -228,6 +242,14 @@ def _preview_one_workbook(data_path: Path, settings: dict[str, Any]) -> dict[str
         xl = pd.ExcelFile(data_path)
         sheets = [str(s) for s in xl.sheet_names]
         size = {}
+    raw_sheets = list(sheets)
+    phi_present = any(is_phi_sheet(s) for s in raw_sheets)
+    # Never read or parse phi. Only statistical sheets (cln/rad/qc/icc and any
+    # other non-meta/changelog sheet) are offered to the console.
+    sheets = [s for s in raw_sheets if not is_non_stat_sheet(s)]
+    non_stat_sheets = [
+        s for s in raw_sheets if is_non_stat_sheet(s) and not is_phi_sheet(s)
+    ]
     frames: dict[str, pd.DataFrame] = {}
     headers: dict[str, list[str]] = {}
 
@@ -717,6 +739,9 @@ def _preview_one_workbook(data_path: Path, settings: dict[str, Any]) -> dict[str
     return {
         "data": str(data_path),
         "sheets": sheets,
+        "stat_sheets": list(sheets),
+        "non_stat_sheets": non_stat_sheets,
+        "phi_sheet_present": phi_present,
         "role_sheets": role_sheets,
         "role_intersection": role_intersection,
         "sheet_info": info,
@@ -865,7 +890,7 @@ def _preview_cache_key(data_path: Path, settings: dict[str, Any]) -> tuple:
     st = data_path.stat()
     keep = (
         "CLIN_SHEET", "RAD_SHEET", "QC_SHEET", "ICC_SHEET",
-        "CLIN_ID_COL", "RAD_ID_COL", "LABEL_COL",
+        "CLIN_ID_COL", "RAD_ID_COL",
         # OUT_DIR 决定默认排除表落在哪个结果夹，换结局要重读
         "OUT_DIR", "SUBPROJECT_BY_OUTCOME",
         "OUTCOME_COLS", "SUBGROUP_COL", "GROUP_SOURCE_COL",

@@ -508,12 +508,19 @@ def verify(rows):
         raise SystemExit(f"columns changed: {list(cln.columns)}")
     # other sheets still present
     xl = pd.ExcelFile(XLSX)
-    if xl.sheet_names != ["cln", "rad", "qc", "icc"]:
-        raise SystemExit(f"sheets changed: {xl.sheet_names}")
+    have = set(str(s) for s in xl.sheet_names)
+    required = {"cln", "rad", "qc", "icc"}
+    allowed_extra = {"meta", "phi", "changelog"}  # non-stat sheets (standard v1)
+    missing_sheets = sorted(required - have)
+    if missing_sheets:
+        raise SystemExit(f"statistical sheets missing: {missing_sheets}")
+    unknown = sorted(have - required - allowed_extra)
+    if unknown:
+        raise SystemExit(f"unexpected sheets: {unknown}")
     qc = read_id_col("qc")
     if qc != rad:
         raise SystemExit("qc IDs no longer match rad")
-    print(f"[verify] cln {cln.shape} IDs match rad; qc unchanged; sheets {xl.sheet_names}")
+    print(f"[verify] cln {cln.shape} IDs match rad; qc unchanged; sheets {sorted(have)}")
     return got
 
 

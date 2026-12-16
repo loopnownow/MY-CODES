@@ -33,8 +33,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "ICC_SCORE": "",
     "CLIN_PATH": "",
     "RAD_PATH": "",
-    # New-project default follows the ID column, not a name column.
-    "LABEL_COL": "Patient_ID",
+    # LABEL_COL retired (standard v1): the configured ID column is the label column.
     "OUT_DIR": "",
     "PNG_DIR": "PNG",
     "OUTCOME_OUT_SUBDIR": True,

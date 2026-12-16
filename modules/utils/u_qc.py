@@ -176,6 +176,21 @@ def _is_yes(series: pd.Series) -> pd.Series:
     return series.map(lambda x: x in YES_TOKENS if pd.notna(x) else False)
 
 
+def _missing_to_na(df: pd.DataFrame) -> pd.DataFrame:
+    """Literal 'Missing' is a categorical NA marker, not a real category."""
+    out = df.copy()
+    for c in out.columns:
+        s = out[c]
+        if pd.api.types.is_numeric_dtype(s) or pd.api.types.is_bool_dtype(s):
+            continue
+        mask = s.map(
+            lambda v: isinstance(v, str) and v.strip().lower() == "missing"
+        )
+        if bool(mask.any()):
+            out[c] = s.mask(mask, np.nan)
+    return out
+
+
 def pipeline_pass_rate(df: pd.DataFrame) -> Dict[str, Any]:
     n = len(df)
     if "Status" not in df.columns:
@@ -575,7 +590,7 @@ def _block_qc_sections(
                 f"<p class='warn'>块 {html.escape(name)}：工作表 {html.escape(sheet)} 不存在</p>"
             )
             continue
-        bdf = xl.parse(hit)
+        bdf = _missing_to_na(xl.parse(hit))
         id_col = next(
             (c for c in ("Patient_ID", "PatientID", "patient_id", "Name", "ID") if c in bdf.columns),
             str(bdf.columns[0]) if len(bdf.columns) else "",
@@ -836,15 +851,12 @@ def _project_qc_body(
         if str(x).strip()
     }
     skip_clin.update({"Patient_ID", "Group", "record_id", clin_id})
-    lab = str(settings.get("LABEL_COL") or "").strip()
-    if lab:
-        skip_clin.add(lab)
     skip_clin.update(outcomes)
 
-    cdf = xl.parse(clin_sheet) if clin_sheet else pd.DataFrame()
-    rdf = xl.parse(rad_sheet) if rad_sheet else pd.DataFrame()
-    qdf = xl.parse(qc_sheet) if qc_sheet else pd.DataFrame()
-    idf = xl.parse(icc_sheet) if icc_sheet else pd.DataFrame()
+    cdf = _missing_to_na(xl.parse(clin_sheet)) if clin_sheet else pd.DataFrame()
+    rdf = _missing_to_na(xl.parse(rad_sheet)) if rad_sheet else pd.DataFrame()
+    qdf = _missing_to_na(xl.parse(qc_sheet)) if qc_sheet else pd.DataFrame()
+    idf = _missing_to_na(xl.parse(icc_sheet)) if icc_sheet else pd.DataFrame()
 
     if clin_id not in cdf.columns and len(cdf.columns):
         for cand in ("Patient_ID", "PatientID", "patient_id", "Name"):

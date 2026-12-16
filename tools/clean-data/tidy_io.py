@@ -114,6 +114,25 @@ def normalize_sex(v: Any) -> Optional[str]:
     return None
 
 
+def canonical_sex(v: Any) -> str:
+    """Entry-layer canonical sex: Male / Female / Missing.
+
+    Accepts legacy M/F/U (and Male/Female, 男/女). Unknown or blank becomes
+    the explicit missing marker, never a guessed sex.
+    """
+    if v is None or (isinstance(v, float) and np.isnan(v)):
+        return "Missing"
+    text = str(v).strip()
+    low = text.lower()
+    if not text or low in {"nan", "none", "null", "u", "unknown", "missing"}:
+        return "Missing"
+    if low in {"m", "male", "man", "男", "1"} or "男" in text:
+        return "Male"
+    if low in {"f", "female", "woman", "女", "2"} or "女" in text:
+        return "Female"
+    return "Missing"
+
+
 def values_conflict(a: Any, b: Any, tol: float = 1e-6) -> bool:
     """两边都非空且实质不同 → True（数值按相对容差比较）。"""
     if a is None or b is None:

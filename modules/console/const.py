@@ -88,7 +88,7 @@ EXCLUDE_EMPTY_LABELS = {
     "EXCLUDE_ROW": "（空＝整列当 ID）",
 }
 CLIN_COL_SINGLE_KEYS = {
-    "CLIN_ID_COL", "LABEL_COL",
+    "CLIN_ID_COL",
     "POSITIVE_GROUP_LABEL", "SUBGROUP_COL",
     "SURVIVAL_TIME_COL", "SPLIT_COL", "NRI_OLD_COL", "NRI_NEW_COL",
 }
@@ -125,7 +125,6 @@ CONSOLE_DEFAULTS = {
     "RAD_ID_COL": "Patient_ID",
     "CLIN_ID_COL": "Patient_ID",
     "PROFILE": "",
-    "LABEL_COL": "",
     "OUTCOME_COLS": [],
     "SKIP_CLIN_FEATURES": [],
     "RAD_ID_COLS": [],

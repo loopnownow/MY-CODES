@@ -128,9 +128,9 @@ class LxjAnProfile:
     )
     complete_sheet: str = "完整数据"
     #: 可选 cln/rad/qc 三表输出（下游 RAD console 约定：CLIN_SHEET/RAD_SHEET/QC_SHEET）
-    layout_id_col: str = "Pateint_ID"  # 拼写沿用 ref/settings.ini，勿"修正"
+    layout_id_col: str = "Patient_ID"
     layout_clin_cols: Tuple[str, ...] = (
-        "Pateint_ID", "组别", "性别", "年龄", "受教育程度", "MMSE总分", "MoCA总分",
+        "Patient_ID", "组别", "性别", "年龄", "受教育程度", "MMSE总分", "MoCA总分",
     )
     #: qc = 前置列 + 眼动元信息（范式名称/参数） + 后置列，顺序对齐现存 lxj_AN_complete.xlsx
     layout_qc_pre: Tuple[str, ...] = ("姓名", "年龄_A表", "是否为右利手", "出生日期")

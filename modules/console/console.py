@@ -102,7 +102,6 @@ from modules.console.schema import (  # noqa: E402,F401
     SECTION_OF,
     _ADDSELECT_LABEL,
     _COLUMN_MULTI,
-    _LABEL_DISPLAY_CANDS,
     _MODEL_CHOICES,
     _PICK_XLSX_SCRIPT,
     _PREVIEW_HEAD_MAX_COLS,
@@ -127,12 +126,10 @@ from modules.console.schema_ui import (  # noqa: E402,F401
     _uniq_keep_str,
     _widget_for,
     apply_clin_role_priority,
-    apply_label_col_suggestion,
     build_schema,
     hydrate_console_settings,
     implicit_skip_cols,
     public_settings,
-    suggest_label_col,
 )
 
 # 设置/路径/会话层实现在 settings_layer.py；此处回导同名符号。

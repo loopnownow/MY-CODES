@@ -2473,7 +2473,7 @@ def d98_ascii_units(fam_db, projs):
 
 def d99_enum_domain(*_a, **_k):
     """D99（report-only）：取值须落在 dict.enum_values。本批不判级。"""
-    return ['  · 本批 report-only，不判级（取值须落在 dict enum_values；id.sex 入库时归一为 M/F/U）'], 0
+    return ['  · 本批 report-only，不判级（取值须落在 dict enum_values；id.sex 口径 Male/Female/Missing，旧 M/F/U 经 meta 映射保留）'], 0
 
 
 

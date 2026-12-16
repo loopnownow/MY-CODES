@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""mkdict.py — 28 个家族库的旧 dict（11 列）→ 全局 {RAW}\\Family\\dict.db（14 列）。
+"""mkdict.py — 28 个家族库的旧 dict（11 列）→ 全局 {RAW}\\Family\\dict.db（21 列）。
 
 用法：
   python -B tools/db-library/db5t/mkdict.py --dry-run            # 只统计，不写盘
@@ -32,7 +32,8 @@ import paths  # noqa: E402
 
 COLS = ('scope', 'table_name', 'column_name', 'role', 'dtype', 'aliases', 'unit',
         'unit_si', 'enum_values', 'canonical_id', 'source', 'missing_rule',
-        'description', 'added_on')
+        'description', 'cluster', 'full_name_en', 'unit_old', 'conversion',
+        'conversion_source', 'decimals', 'status', 'added_on')
 STAGE_CLIN = ('family_uid', 'observed_on', 'period_month', 'cohort', 'group_v', 'subgroup',
               'src_id', 'src_row', 'merged_n', 'unk_seq', 'schema_block')
 STAGE_FAMILY = ('id', 'id_number', 'ref_project', 'ref_study', 'ref_batch')
@@ -52,6 +53,13 @@ DDL = """CREATE TABLE dict(
   source       TEXT,
   missing_rule TEXT,
   description  TEXT,
+  cluster      TEXT,                -- standard v1 cluster
+  full_name_en TEXT,                -- abbreviation -> English full name
+  unit_old     TEXT,
+  conversion   TEXT,
+  conversion_source TEXT,
+  decimals     INTEGER,             -- 0-2
+  status       TEXT DEFAULT 'active',
   added_on     TEXT NOT NULL,
   PRIMARY KEY (scope, table_name, column_name)
 )"""
@@ -79,6 +87,7 @@ def read_legacy(root: pathlib.Path):
                 row = {k: (str(d.get(k)).strip() if d.get(k) is not None else None) for k in COLS}
                 for k in ('unit_si', 'enum_values', 'canonical_id'):
                     row[k] = None
+                row['status'] = row.get('status') or 'active'
                 row['dtype'] = (row['dtype'] or '').lower() or None
                 row['role'] = (row['role'] or '').lower()
                 row['added_on'] = row['added_on'] or ''
@@ -118,7 +127,10 @@ def stage_rows(schema_sql: str):
                          'role': role, 'dtype': _decl_dtype(typ), 'aliases': None, 'unit': None,
                          'unit_si': None, 'enum_values': None, 'canonical_id': None,
                          'source': 'schema.sql', 'missing_rule': None,
-                         'description': None, 'added_on': ''})
+                         'description': None, 'cluster': None, 'full_name_en': None,
+                         'unit_old': None, 'conversion': None,
+                         'conversion_source': None, 'decimals': None,
+                         'status': 'active', 'added_on': ''})
 
     fam = sqlite3.connect(':memory:')
     fam.executescript(fam_sql)

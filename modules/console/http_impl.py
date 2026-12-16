@@ -50,7 +50,6 @@ from modules.console import state as _state
 from modules.console.state import CONSOLE_TOKEN
 # UI schema 层：真 import（B4c1 起从 console 搬出，不进注入表）
 from modules.console.schema_ui import (
-    apply_label_col_suggestion,
     build_schema,
     hydrate_console_settings,
     public_settings,
@@ -711,10 +710,6 @@ class Handler(BaseHTTPRequestHandler):
                 except Exception as e:
                     preview = {"error": str(e), "data": data_s}
             preview = preview or {}
-            apply_label_col_suggestion(settings, clin_cols)
-            # 起始页显式传入时盖过 overlay 和姓名列建议，空姓名列、空非特征列也生效。
-            if "label_col" in qs:
-                settings["LABEL_COL"] = (qs.get("label_col") or "").strip()
             if "rad_id_cols" in qs:
                 raw_meta = (qs.get("rad_id_cols") or "").strip()
                 if not raw_meta:
@@ -847,7 +842,6 @@ class Handler(BaseHTTPRequestHandler):
             merged = dict(settings)
             merged.update(overlay)
             preview = preview_workbook(data, merged)
-            apply_label_col_suggestion(merged, preview.get("clin_cols") or [])
             proj = project_dir(project)
             extra_sel = exclude_select_options(proj, merged, Path(data), preview)
             schema = build_schema(
@@ -883,10 +877,6 @@ class Handler(BaseHTTPRequestHandler):
             merged = dict(settings)
             merged.update(overlay)
             preview = preview_workbook(data, merged)
-            apply_label_col_suggestion(merged, preview.get("clin_cols") or [])
-            if merged.get("LABEL_COL") != overlay.get("LABEL_COL"):
-                overlay = dict(overlay)
-                overlay["LABEL_COL"] = merged["LABEL_COL"]
             text = dry_run_text(
                 project, data, settings_path, settings, overlay, preview,
                 run_outcome=run_outcome,

@@ -41,7 +41,7 @@ CREATE TABLE id(
                                         -- 姓名在 name、号码在 id_number / *_no 列，不许只靠本列承载。
   name       TEXT,                      -- 允许 NULL；中文姓名或已脱敏形态
   name_pinyin TEXT,                     -- 大写、单空格分隔；「序号-姓名」串的序号进 patient_id
-  sex        TEXT,                      -- M/F/U
+  sex        TEXT,                      -- canonical Male/Female/Missing (legacy M/F/U kept; mapping in meta)
   birth_date TEXT,                      -- ISO 或 YYYY-MM；与年龄互校
   id_card    TEXT,                      -- 脱敏：前 3 + 11* + 后 4，不存明文
   phone      TEXT,                      -- 脱敏：前 3 + **** + 后 4
@@ -88,6 +88,13 @@ CREATE TABLE dict(
   source      TEXT,                 -- 旧 item.name / 原表列名
   missing_rule TEXT,                -- 空值语义：未采集/未测/不适用
   description TEXT,
+  cluster     TEXT,                 -- standard v1 cluster (id_time|demog|history|lab_heme|...)
+  full_name_en TEXT,                -- abbreviation -> English full name (D88/D89 authority)
+  unit_old    TEXT,                 -- source unit before conversion
+  conversion  TEXT,                 -- unit conversion formula/factor (assay-dependent -> review)
+  conversion_source TEXT,           -- source/origin of the conversion rule
+  decimals    INTEGER,              -- display/report decimals (0-2; integer analytes/scales 0)
+  status      TEXT NOT NULL DEFAULT 'active', -- active | proposed | deprecated
   added_on    TEXT NOT NULL,
   PRIMARY KEY (scope, table_name, column_name),
   CHECK (role IN ('key','phi','quasi','outcome','feature','covariate','derived','text','aux'))

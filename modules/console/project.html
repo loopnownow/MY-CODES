@@ -312,8 +312,6 @@ footer{
           <select id="radId"></select></div>
         <div class="fld"><span class="lab" title="临床表里的受试者 ID，用来和组学表对齐。不是姓名。">临床 ID 列（对齐）</span>
           <select id="clinId"></select></div>
-        <div class="fld"><span class="lab" title="错分表和图上显示的姓名。可空。没有单独姓名列时可以和 ID 同列。">展示姓名列</span>
-          <select id="labelCol"></select></div>
         <div class="fld"><span class="lab" title="组学表里不是特征的列，不会进 LASSO。">组学非特征列</span>
           <div class="meta-chips" id="radMetaChips"></div>
           <select id="radMetaAdd"></select></div>
@@ -343,7 +341,6 @@ const IO_DEFAULTS = {
   ICC_SHEET: "icc",
   RAD_ID_COL: "Patient_ID",
   CLIN_ID_COL: "Patient_ID",
-  LABEL_COL: "",
 };
 const PORT_LO = 8765;
 const PORT_HI = 8776;
@@ -357,7 +354,6 @@ const qcSheetEl = document.getElementById("qcSheet");
 const iccSheetEl = document.getElementById("iccSheet");
 const radIdEl = document.getElementById("radId");
 const clinIdEl = document.getElementById("clinId");
-const labelColEl = document.getElementById("labelCol");
 const radMetaChipsEl = document.getElementById("radMetaChips");
 const radMetaAddEl = document.getElementById("radMetaAdd");
 const dataBlock = document.getElementById("dataBlock");
@@ -453,7 +449,6 @@ function ioOverlay() {
     ICC_SHEET: sheetVal(iccSheetEl, IO_DEFAULTS.ICC_SHEET),
     RAD_ID_COL: sheetVal(radIdEl, IO_DEFAULTS.RAD_ID_COL),
     CLIN_ID_COL: sheetVal(clinIdEl, IO_DEFAULTS.CLIN_ID_COL),
-    LABEL_COL: labelColEl ? String(labelColEl.value || "") : "",
     RAD_ID_COLS: uniq(RAD_META_PICKED),
     EXTERNAL_TESTS: readExtRows(),
   };
@@ -629,7 +624,6 @@ function pageUrl(p) {
     ["rad_sheet", io.RAD_SHEET], ["clin_sheet", io.CLIN_SHEET],
     ["qc_sheet", io.QC_SHEET], ["icc_sheet", io.ICC_SHEET],
     ["rad_id", io.RAD_ID_COL], ["clin_id", io.CLIN_ID_COL],
-    ["label_col", io.LABEL_COL],
   ];
   sheetParams.forEach(([key, val]) => {
     const s = (val == null ? "" : String(val)).trim();
@@ -690,10 +684,6 @@ function hydrateIoFields() {
   setIf(iccSheetEl, lock && lock.ICC_SHEET, IO_DEFAULTS.ICC_SHEET);
   setIf(radIdEl, lock && lock.RAD_ID_COL, IO_DEFAULTS.RAD_ID_COL);
   setIf(clinIdEl, lock && lock.CLIN_ID_COL, IO_DEFAULTS.CLIN_ID_COL);
-  if (labelColEl && lock && Object.prototype.hasOwnProperty.call(lock, "LABEL_COL")) {
-    const ready = labelColEl.options && labelColEl.options.length > 1;
-    if (!ready) labelColEl.value = String(lock.LABEL_COL == null ? "" : lock.LABEL_COL);
-  }
   if (lock && Array.isArray(lock.RAD_ID_COLS) && !radMetaTouched) {
     RAD_META_PICKED = uniq(lock.RAD_ID_COLS);
     radMetaFromLock = true;
@@ -770,7 +760,7 @@ if (setEl) {
   setEl.addEventListener("input", syncLinks);
   setEl.addEventListener("change", syncLinks);
 }
-[dataEl, radSheetEl, clinSheetEl, qcSheetEl, iccSheetEl, radIdEl, clinIdEl, labelColEl].forEach((el) => {
+[dataEl, radSheetEl, clinSheetEl, qcSheetEl, iccSheetEl, radIdEl, clinIdEl].forEach((el) => {
   if (!el) return;
   el.addEventListener("input", syncLinks);
   el.addEventListener("change", syncLinks);
@@ -1065,16 +1055,6 @@ async function loadWorkbook() {
     fillSelect(iccSheetEl, SHEET_OPTS, lock.ICC_SHEET, IO_DEFAULTS.ICC_SHEET);
     fillSelect(radIdEl, RAD_ID_OPTS, radKeep, IO_DEFAULTS.RAD_ID_COL);
     fillSelect(clinIdEl, CLIN_ID_OPTS.length ? CLIN_ID_OPTS : RAD_ID_OPTS, clinKeep, IO_DEFAULTS.CLIN_ID_COL);
-    const stored = storedIoLock();
-    const labelReady = !!(labelColEl && labelColEl.options && labelColEl.options.length > 1);
-    let labelKeep = "";
-    if (labelReady) labelKeep = String(labelColEl.value || "");
-    else if (stored && Object.prototype.hasOwnProperty.call(stored, "LABEL_COL")) {
-      labelKeep = String(stored.LABEL_COL == null ? "" : stored.LABEL_COL);
-    } else {
-      labelKeep = String(vals.LABEL_COL == null ? "" : vals.LABEL_COL);
-    }
-    fillSelect(labelColEl, uniq(prev.clin_cols || []), labelKeep, "");
     if (!(radMetaTouched || radMetaFromLock)) RAD_META_PICKED = listFrom(vals.RAD_ID_COLS);
     RAD_META_OPTS = uniq((prev.rad_meta_cols || []).concat(RAD_META_PICKED));
     renderRadMeta();

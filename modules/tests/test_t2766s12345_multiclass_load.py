@@ -36,7 +36,6 @@ def _arm_load(monkeypatch, xlsx: Path, *, positive: str = "1") -> None:
     monkeypatch.setattr(cfg, "POSITIVE_GROUP_LABEL", positive, raising=False)
     monkeypatch.setattr(cfg, "GROUP_COL_KEYWORD", "Group", raising=False)
     monkeypatch.setattr(cfg, "CLIN_ID_COL", "Patient_ID", raising=False)
-    monkeypatch.setattr(cfg, "LABEL_COL", "Patient_ID", raising=False)
     monkeypatch.setattr(cfg, "SPLIT_COL", "", raising=False)
     monkeypatch.setattr(cfg, "SKIP_CLIN_FEATURES", [], raising=False)
     monkeypatch.setattr(cfg, "TRAIN_RATIO", 1.0, raising=False)
@@ -131,3 +130,35 @@ def test_load_data_modeling_on_multiclass_valid_positive_collapses(
     data = dio.load_data(file=str(xlsx), ratio=1.0, seed=1)
     assert set(data.all.label.tolist()) == {0, 1}
     assert int((data.all.label == 1).sum()) == 2  # SCC appears twice
+
+
+def test_load_data_drops_gt50_missing_on_train(tmp_path, monkeypatch):
+    """Analysis entry drops only >50% missing on train; protected/50% columns stay."""
+    labels = ["BCC", "CN", "SCC", "Other", "SK", "AK", "MM"]
+    n = len(labels) * 2
+    clin = pd.DataFrame({
+        "Patient_ID": [f"P{i}" for i in range(n)],
+        "Pathology": labels * 2,
+        "Age": list(range(40, 40 + n)),
+        "Split": ["train"] * len(labels) + ["test"] * len(labels),
+        "Sparse": [None] * len(labels) + [1.0] * len(labels),
+        "Half": [None] * 4 + [1.0] * 3 + [None] * len(labels),
+        "Keep": [None] * 3 + [1.0] * 4 + [None] * len(labels),
+    })
+    xlsx = tmp_path / "toy_split_missing.xlsx"
+    with pd.ExcelWriter(xlsx) as w:
+        clin.to_excel(w, sheet_name="cln", index=False)
+    _arm_load(monkeypatch, xlsx, positive="1")
+    _turn_off_binary_modeling(monkeypatch)
+    monkeypatch.setattr(cfg, "SPLIT_COL", "Split", raising=False)
+    monkeypatch.setenv("RAD_PROJECT", str(tmp_path))
+    dio._RAW_TABLE_CACHE.clear()
+
+    data = dio.load_data(file=str(xlsx), ratio=1.0, seed=1)
+    cols = set(data.all.clin.columns)
+    assert "Sparse" not in cols and "Half" not in cols  # train 100% / 57% > 50%
+    assert "Keep" in cols  # train 43% (and whole-cohort 50%) stays
+    receipt = tmp_path / "ref" / "qc_missingness_drop.json"
+    assert receipt.is_file()
+    text = receipt.read_text(encoding="utf-8")
+    assert "Sparse" in text and "Half" in text

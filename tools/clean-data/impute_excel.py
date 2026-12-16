@@ -24,7 +24,11 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from modules.utils.u_impute import mean_decimal_places, z_impute  # noqa: E402
+from modules.utils.u_impute import (  # noqa: E402
+    mean_decimal_places,
+    normalize_missing_literal,
+    z_impute,
+)
 
 QC_COLUMNS = ["column", "n_miss_before", "n_miss_after", "n_filled", "ndigits_mean_obs"]
 
@@ -125,7 +129,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     written: dict[str, pd.DataFrame] = {}
     qc_frames: dict[str, pd.DataFrame] = {}
     for sheet in sheets:
-        frame = original_sheets[sheet]
+        frame = normalize_missing_literal(original_sheets[sheet])
         if args.group not in frame.columns:
             if verbose:
                 print(f"skip sheet {sheet!r}: no group column {args.group!r}")

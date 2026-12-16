@@ -232,7 +232,7 @@ def outcome_override_map(S, outcome: str) -> dict:
 
 def _implicit_skip(S) -> list[str]:
     cols: list[str] = []
-    for k in ("CLIN_ID_COL", "LABEL_COL", "SPLIT_COL"):
+    for k in ("CLIN_ID_COL", "SPLIT_COL"):
         v = str(getattr(S, k, "") or "").strip()
         if v:
             cols.append(v)

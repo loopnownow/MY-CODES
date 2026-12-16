@@ -51,9 +51,9 @@ def test_level_map_names_the_raw_group_not_the_class_slot(monkeypatch):
 
 
 def test_wide_sheet_id_dropdown_drops_feature_names():
-    cols = ["Pateint_ID"] + [f"0_平滑追踪-{i}" for i in range(40)]
-    got = _id_dropdown_columns(cols, configured="Pateint_ID")
-    assert got == ["Pateint_ID"]
+    cols = ["Patient_ID"] + [f"0_平滑追踪-{i}" for i in range(40)]
+    got = _id_dropdown_columns(cols, configured="Patient_ID")
+    assert got == ["Patient_ID"]
 
 
 def test_short_sheet_id_dropdown_keeps_every_column():
