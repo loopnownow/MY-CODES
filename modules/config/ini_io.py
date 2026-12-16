@@ -155,7 +155,7 @@ INI_SECTIONS: list[tuple[str, str, list[str]]] = [
     ]),
     ("blocks", "模态块", [
         "MODALITY_BLOCKS", "COMBINED_BLOCKS", "COMBINED_EXCLUDE",
-        "COMBINED_MODE", "CLIN_BLOCK_METHOD",
+        "COMBINED_CLIN_EXCLUDE", "COMBINED_MODE", "CLIN_BLOCK_METHOD",
     ]),
     ("fig", "图与显示", [
         "DO_FIGURE_PANELS",

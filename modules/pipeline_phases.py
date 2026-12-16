@@ -1700,9 +1700,16 @@ def _combined_features(cc):
         c for c in force_nomo_raw
         if str(c).strip().lower() not in _rs_names
     ]
+    combined_clin_exclude = {
+        str(c).strip()
+        for c in (getattr(cfg, "COMBINED_CLIN_EXCLUDE", None) or [])
+        if str(c).strip()
+    }
     src_feat = force_nomo or train_clin_feat
     for f in src_feat:
         if f in nomo_exclude:
+            continue
+        if f in combined_clin_exclude:
             continue
         if f in data.train.clin.columns and f not in seen:
             cc.clin_feat_combined.append(f)
@@ -1726,6 +1733,12 @@ def _combined_features(cc):
     print(f"  Nomogram clinical features ({len(cc.clin_feat_combined)}): "
           f"{', '.join(cc.clin_feat_combined) or '（无）'}"
           + _score_label)
+    _dropped_combined = [
+        f for f in src_feat if f in combined_clin_exclude and f not in nomo_exclude
+    ]
+    if _dropped_combined:
+        print("  COMBINED_CLIN_EXCLUDE — dropped from Combined/nomogram only: "
+              + ", ".join(_dropped_combined))
 
     _te_scores = (
         radiomics.score_map(res_test["rad"])

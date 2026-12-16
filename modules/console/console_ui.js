@@ -43,6 +43,8 @@ function collectOverlay() {
 }
 
 function payload() {
+  // #data 是主数据真源；保存/运行前把左侧字段同步进 S.values.INPUT。
+  syncLeftIntoValues();
   const overlay = Object.assign({}, S.values);
   // 发给后端的块参数只保留当前 method 的键，旧 ini 里跨方法写错的参数不落地。
   if (Array.isArray(overlay.MODALITY_BLOCKS)) {
@@ -2699,15 +2701,15 @@ async function pickMainDataFile() {
   if (!inp) return;
   inp.value = rel;
   inp.dataset.dirty = "1";
-  // 换主数据必须把新文件同步进隐藏的 #data（payload / preview / run / 保存配置都读它），
-  // 再整页重载：loadDataModule() → collectIoModule() + loadAll()，重建 schema、结局页、组别与配色卡。
-  await loadDataModule();
-  // URL 上的 data 是刷新后的真源：不跟着改，F5 会由 applyUrlLock 把主数据拉回旧文件。
+  // URL 上的 data 是刷新后的真源：先改 URL，再 loadAll()，避免旧 URL 的 data 覆盖新 INPUT。
   try {
     const u = new URL(location.href);
     u.searchParams.set("data", String(rel).split(/[/\\]/).pop() || rel);
     history.replaceState(null, "", u);
   } catch (e) {}
+  // 换主数据必须把新文件同步进隐藏的 #data（payload / preview / run / 保存配置都读它），
+  // 再整页重载：loadDataModule() → collectIoModule() + loadAll()，重建 schema、结局页、组别与配色卡。
+  await loadDataModule();
   renderDataPane();
 }
 
@@ -3396,9 +3398,11 @@ function renderForm() {
     if (g.id === "combined") {
       const hint = "Combined 主模型的口径与纳入/剔除块：per_block=临床+每块分别；joint=临床+全部块一次 GLM。块自身的方法与预处理在「组学模块」。临床块固定走临床筛选（Logistic）。";
       const head = sectionHead("combined", g.title, "", hint);
+      const clinExF = g.fields.find(f => f.key === "COMBINED_CLIN_EXCLUDE");
+      const clinExHtml = clinExF ? renderField(clinExF) : "";
       return `<div class="sec-block${head.cls}" data-sec="combined">
       ${head.html}
-      <div class="sec-body combined-body">${combinedPanel()}</div>
+      <div class="sec-body combined-body">${combinedPanel()}${clinExHtml}</div>
     </div>`;
     }
     if (g.id === "radmark") {
@@ -5981,8 +5985,6 @@ function applyUrlSheetsToValues() {
     if (raw == null || raw === "") continue;
     S.values[key] = raw;
   }
-  const dataQ = (qs.get("data") || "").trim();
-  if (dataQ) S.values.INPUT = dataQ.split(/[/\\]/).pop() || dataQ;
 }
 
 function startPoll() {

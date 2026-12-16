@@ -638,6 +638,20 @@ def _widget_for(key: str, value: Any, sheets: list[str], clin_cols: list[str],
         if value is None or value == "":
             field["value"] = 5
         return field
+    if key == "COMBINED_CLIN_EXCLUDE":
+        picked = _as_name_list(value)
+        skip_set = {str(x) for x in (skip_clin or [])}
+        pool = _uniq_keep(
+            [str(c) for c in clin_cols if str(c) not in skip_set] + picked
+        )
+        field["value"] = picked
+        field["widget"] = "addselect"
+        field["pool_from"] = "clin"
+        field["model_options"] = []
+        field["option_pool"] = pool
+        field["add_options"] = [c for c in pool if c not in set(picked)]
+        field["add_label"] = _ADDSELECT_LABEL.get(key, "+ 选择临床变量")
+        return field
     if key in _COLUMN_MULTI:
         picked = _as_name_list(value)
         pool, models, source = _column_multi_pool(

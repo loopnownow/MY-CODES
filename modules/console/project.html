@@ -762,8 +762,14 @@ if (setEl) {
 }
 [dataEl, radSheetEl, clinSheetEl, qcSheetEl, iccSheetEl, radIdEl, clinIdEl].forEach((el) => {
   if (!el) return;
-  el.addEventListener("input", syncLinks);
-  el.addEventListener("change", syncLinks);
+  el.addEventListener("input", () => {
+    if (el === dataEl) el.dataset.touched = "1";
+    syncLinks();
+  });
+  el.addEventListener("change", () => {
+    if (el === dataEl) el.dataset.touched = "1";
+    syncLinks();
+  });
 });
 if (radMetaChipsEl) {
   radMetaChipsEl.addEventListener("change", (e) => {
@@ -892,7 +898,7 @@ async function hydrateSettings(p) {
         const parts = s.split(/[/\\\\]/);
         return parts[parts.length - 1] || s;
       }));
-      if (dataEl && !(dataEl.value || "").trim() && (hit.default_xlsx || xs[0])) {
+      if (dataEl && !dataEl.dataset.touched && (hit.default_xlsx || xs[0])) {
         const raw = hit.default_xlsx || xs[0];
         const parts = String(raw).split(/[/\\\\]/);
         dataEl.value = parts[parts.length - 1] || raw;

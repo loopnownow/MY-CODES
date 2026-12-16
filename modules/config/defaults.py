@@ -277,6 +277,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # Combined：空 = 全部块分数进联合模型；COMBINED_EXCLUDE 手动剔除（只影响联合）。
     "COMBINED_BLOCKS": [],
     "COMBINED_EXCLUDE": [],
+    # 只从 Combined / 列线图剔除的临床变量（Clinical 模型不变）。
+    "COMBINED_CLIN_EXCLUDE": [],
     # per_block（默认）= 临床 + 每块分别；joint = 临床 + 全部块分数一次 GLM。
     "COMBINED_MODE": "per_block",
     # 临床块固定走临床筛选，不进 LASSO。
