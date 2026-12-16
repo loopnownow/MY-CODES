@@ -33,6 +33,7 @@ from modules.config.outcome import (
 from modules.stats.curves_roc import ROC_METRICS, LANDMARK_ROC_METRICS, _boot_auc_ci
 from modules.stats.curves_ipcw import IPCW_ROC_METRICS
 from modules.stats.curves_calibration import HL_METRICS
+from modules.stats.vif_analysis import compute_vif, format_vif
 
 # ── SAVE_TABLES：结果页里每张表各存一个 sheet（默认关，见 config/defaults.py）──
 _TABLE_SINK: List[tuple] = []
@@ -663,6 +664,19 @@ def _combined_block_html(
         try:
             params = nomo.model.params
             pvals = nomo.model.pvalues
+            vif_map = {}
+            try:
+                df_vif = getattr(nomo, "df_train", None)
+                feats_vif = [str(f) for f in (getattr(nomo, "features", None) or [])]
+                if df_vif is not None and len(df_vif) and feats_vif:
+                    vif_df = compute_vif(df_vif, feats_vif)
+                    if vif_df is not None and len(vif_df):
+                        vif_map = {
+                            str(r["Variable"]): r["VIF"]
+                            for _, r in vif_df.iterrows()
+                        }
+            except Exception as e:
+                print(f"  ⚠ combined VIF skipped [{panel_label}]: {e}", flush=True)
             rows = []
             for name in params.index:
                 or_ = np.exp(params[name]) if name != "const" else np.nan
@@ -671,6 +685,7 @@ def _combined_block_html(
                     "Coef": f"{params[name]:.4f}",
                     "OR": f"{or_:.3f}" if name != "const" else "—",
                     "p": "<0.001" if pvals[name] < 0.001 else f"{pvals[name]:.3f}",
+                    "VIF": "—" if name == "const" else format_vif(vif_map.get(name)),
                 })
             parts.append(df_to_html(pd.DataFrame(rows), f"combined-coef-{panel_label}"))
         except Exception as e:

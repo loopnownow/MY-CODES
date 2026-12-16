@@ -117,6 +117,17 @@ def _inject_page_token(html: str, token: str) -> str:
     )
 
 
+def _selected_input_name(proj: Path, data: Path | str) -> str:
+    """主数据在 settings.ini 里的 INPUT 值：工程内用相对工程根的路径，否则用文件名。"""
+    p = Path(data)
+    if not p.is_absolute():
+        p = proj / p
+    try:
+        return p.resolve().relative_to(proj.resolve()).as_posix()
+    except (ValueError, OSError):
+        return p.name
+
+
 _PROBE_SAFE_GET = frozenset({"/api/health", "/api/port"})
 # HTML 防嵌入头：deny = 任何页面都不得嵌入（默认）；self = 只允许同源页面嵌入
 # （控制台自己的流程图 iframe 走 self）。
@@ -216,6 +227,7 @@ def _merged_from_request(body: dict[str, Any]) -> tuple[str, Path, Path, dict, d
     mod = load_settings_module(settings_path)
     settings = public_settings(mod)
     overlay = normalize_overlay(dict(body.get("overlay") or {}))
+    overlay["INPUT"] = _selected_input_name(proj, data)
     return project, data, settings_path, settings, overlay
 
 
@@ -673,7 +685,7 @@ class Handler(BaseHTTPRequestHandler):
                 if val:
                     settings[key] = val
             if data_s:
-                settings["INPUT"] = Path(data_s).name
+                settings["INPUT"] = _selected_input_name(proj, data_s)
             ov_file = _overlay_path(proj)
             if ov_file.is_file():
                 try:

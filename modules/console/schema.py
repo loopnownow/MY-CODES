@@ -134,7 +134,8 @@ SECTION_DEFS: list[tuple[str, str, list[str]]] = [
         "RAD_LOGIT_UNI_P", "RAD_LOGIT_MV_P", "DO_RAD_FIRTH",
     ]),
     ("combined", "Combined 主模型", [
-        "COMBINED_MODE", "COMBINED_BLOCKS", "COMBINED_EXCLUDE", "CLIN_BLOCK_METHOD",
+        "COMBINED_MODE", "COMBINED_BLOCKS", "COMBINED_EXCLUDE",
+        "COMBINED_CLIN_EXCLUDE", "CLIN_BLOCK_METHOD",
     ]),
     ("fig", "图与显示", [
         "DO_FIGURE_PANELS",
@@ -350,6 +351,7 @@ LABELS = {
     "MODALITY_BLOCKS": "模态块（工作表）",
     "COMBINED_BLOCKS": "联合模型纳入块",
     "COMBINED_EXCLUDE": "联合模型剔除块",
+    "COMBINED_CLIN_EXCLUDE": "Combined 剔除临床变量",
     "COMBINED_MODE": "Combined 主模型",
     "CLIN_BLOCK_METHOD": "临床块方法",
     "TEXT_ENCODE": "文本编码（列 → 原文 → 编码）",
@@ -593,6 +595,7 @@ HINTS: dict[str, str] = {
     "MODALITY_BLOCKS": "组学模块（一块一张工作表）。控制台在「数据预览」页给工作表设角色时生成；块名=工作表名，分数第 1 块默认 RadScore、其余 RadScore_块名。每块自己选 lasso 或 logistic；method 留空=该块跳过（日志会打印）。空=走旧的单表路径（RAD_SHEET + DO_LASSO/DO_RAD_LOGISTIC）。",
     "COMBINED_BLOCKS": "联合模型里纳入哪些块分数。空=全部启用块。只影响联合模型（Combined），不影响每块自己的 ROC/DCA。",
     "COMBINED_EXCLUDE": "手动剔除块分数：写块名（工作表名），从联合模型里去掉，单块结果照旧出。",
+    "COMBINED_CLIN_EXCLUDE": "只从 Combined / 列线图剔除的临床变量（列名）。Clinical 模型与单临床 ROC 不变；空=沿用 Clinical 的临床变量。可与 FORCE_MODEL_FEATURES 独立设置，二者同时命中时以本项剔除为准。",
     "COMBINED_MODE": "per_block=主模型为「临床 + 每块分别」（默认）；joint=主模型为「临床 + 全部块分数一次 GLM」。两组都算，开关只决定主图/主校准/主列线图用哪一组。",
     "CLIN_BLOCK_METHOD": "临床块固定走临床筛选（单因素→多因素 p），不进 LASSO。",
     "TEXT_ENCODE": "文本列的编码表：{列名: {原文: 数字}}。控制台「文本编码」面板里点自动识别会按上限自动填，可逐条改。手写的优先于自动。",
@@ -646,6 +649,7 @@ _ADDSELECT_LABEL = {
     "FORCE_REMOVE_FEATURES": "+ 选择剔除列",
     "FORCE_INTER_FEATURES": "+ 选择强制交互列",
     "FORCE_MODEL_FEATURES": "+ 选择临床/列线图变量",
+    "COMBINED_CLIN_EXCLUDE": "+ 选择要从 Combined 剔除的临床变量",
 }
 
 _PREVIEW_HEAD_MAX_COLS = 400

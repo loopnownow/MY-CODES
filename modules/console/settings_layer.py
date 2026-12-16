@@ -252,16 +252,35 @@ def discover_projects() -> list[dict[str, Any]]:
             continue
         default_xlsx = ""
         try:
-            mod = load_settings_module(settings)
-            inp = str(getattr(mod, "INPUT", "") or "")
-            if inp:
-                cand = Path(inp)
-                if not cand.is_absolute():
-                    cand = p / inp
-                if cand.is_file():
-                    default_xlsx = str(cand.resolve())
+            # 控制台保存的主数据优先于 settings.ini（与 /api/settings 的 overlay 优先级一致）。
+            _ov = _overlay_path(p)
+            if _ov.is_file():
+                _obj = json.loads(_ov.read_text(encoding="utf-8"))
+                if isinstance(_obj, dict):
+                    _raw = str(_obj.get("data") or "").strip()
+                    if not _raw:
+                        _inner = _obj.get("overlay") if isinstance(_obj.get("overlay"), dict) else {}
+                        _raw = str(_inner.get("INPUT") or "").strip()
+                    if _raw:
+                        _cand = Path(_raw)
+                        if not _cand.is_absolute():
+                            _cand = p / _raw
+                        if _cand.is_file():
+                            default_xlsx = str(_cand.resolve())
         except Exception:
             default_xlsx = ""
+        if not default_xlsx:
+            try:
+                mod = load_settings_module(settings)
+                inp = str(getattr(mod, "INPUT", "") or "")
+                if inp:
+                    cand = Path(inp)
+                    if not cand.is_absolute():
+                        cand = p / inp
+                    if cand.is_file():
+                        default_xlsx = str(cand.resolve())
+            except Exception:
+                default_xlsx = ""
         if not default_xlsx and xlsx:
             default_xlsx = xlsx[0]
         items.append({

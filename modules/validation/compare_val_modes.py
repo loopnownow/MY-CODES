@@ -145,12 +145,17 @@ def main() -> None:
 
     reader_col = getattr(cfg, "READER_COMPARE_COL", None)
     nomo_exclude = set(getattr(cfg, "READER_COLS", None) or [])
+    combined_clin_exclude = {
+        str(c).strip()
+        for c in (getattr(cfg, "COMBINED_CLIN_EXCLUDE", None) or [])
+        if str(c).strip()
+    }
     if reader_col:
         nomo_exclude.add(reader_col)
     clin_feat_combined = []
     seen = set()
     for f in train_clin + list(getattr(cfg, "FORCE_CLIN_FOR_ROC", [])):
-        if f in nomo_exclude:
+        if f in nomo_exclude or f in combined_clin_exclude:
             continue
         if f in data.train.clin.columns and f not in seen:
             clin_feat_combined.append(f)
