@@ -107,6 +107,7 @@ _UNIT_CANON = {
     "ml/min/1.73m2": "mL/min/1.73m2",
     "ml/min/1.73m^2": "mL/min/1.73m2",
     "mmhg": "mmHg",
+    "kpa": "kPa",
     "cm": "cm",
     "kg": "kg",
     "kg/m2": "kg/m2",
@@ -824,12 +825,22 @@ class ExtractConfig:
         return None, "target_unresolved"
 
 
-# Standard metadata that the dictionary's project-column rows do not yet carry
-# (owner-confirmed in standard-v1-dictionary.md).
+# Standard metadata that the dictionary's project-column rows do not yet carry.
+# The first three are owner-confirmed in standard-v1-dictionary.md; the 360ID
+# alignment entries (2026-12-16) are the approved expansion pending a canonical
+# item definition table.
 STANDARD_FALLBACK_META.update({
     "lab.rbc": ItemMeta(decimals=2, unit_si="10^12/L", cluster="lab_heme"),
     "lab.hct": ItemMeta(decimals=2, unit_si="L/L", cluster="lab_heme"),
     "lab.egfr": ItemMeta(decimals=1, unit_si="mL/min/1.73m2", cluster="lab_biochem"),
+    "lab.ammonia": ItemMeta(decimals=1, unit_si="umol/L", cluster="lab_biochem"),
+    "lab.tba": ItemMeta(decimals=1, unit_si="umol/L", cluster="lab_biochem"),
+    "lab.lactate": ItemMeta(decimals=1, unit_si="mmol/L", cluster="lab_biochem"),
+    "lab.insulin": ItemMeta(decimals=2, unit_si="pmol/L", cluster="lab_biochem"),
+    "lab.ferritin": ItemMeta(decimals=1, unit_si="ng/mL", cluster="lab_biochem"),
+    "lab.hbsag": ItemMeta(decimals=2, unit_si="IU/mL", cluster="lab_biochem"),
+    "lab.po2": ItemMeta(decimals=2, unit_si="kPa", cluster="lab_biochem"),
+    "lab.pco2": ItemMeta(decimals=2, unit_si="kPa", cluster="lab_biochem"),
 })
 
 

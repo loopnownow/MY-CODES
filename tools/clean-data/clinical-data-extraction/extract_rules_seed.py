@@ -11,10 +11,13 @@ comorbidity flags (hypertension, diabetes, family history, smoking), and the
 standard v1 core labs / tumour markers whose canonical ids and decimals are
 available in the dictionary.
 
-Rules deliberately omit fields whose canonical id or metadata is not in
-``standard-v1-dictionary.md`` / the dict table (past/personal history text,
-COPD/CKD/etc. flags, TBA/lactate/insulin, ferritin/LDH/ammonia).  They are
-reported by the seeding script instead of being invented here.
+The 2026-12-16 expansion aligns the remaining 360ID clinical items: history /
+personal-history text, expanded comorbidity flags, blood-viscosity / fecal
+routine text, and TBA, ammonia, lactate, insulin, ferritin, HBsAg, PaO2,
+PaCO2.  New numeric items use the temporary metadata carrier in
+``modules.utils.u_extract.STANDARD_FALLBACK_META`` until a canonical item
+definition table exists.  PHI fields (name / ID card / admission and visit
+numbers / dates) are still deliberately not given rules.
 """
 from __future__ import annotations
 
@@ -34,6 +37,10 @@ _UNIT_ALT = (
     r"|[A-Za-z]+(?:/[A-Za-z0-9.]+)+(?:\s*(?:FEU|DDU))?"
     r"|/(?:uL|mm3|HP|LP)"
     r"|%|mmHg|cm|kg(?:\s*/\s*m2)?|ratio|s|mL|fL|pg)"
+)
+_UNIT_ALT_WITH_KPA = _UNIT_ALT.replace("|%|mmHg|", "|%|mmHg|kPa|")
+_CODE_LINE = (
+    r"(?:(?:AUTO\d{3,6}|0\d{5,7}|[A-Za-z][A-Za-z0-9_./-]{1,11})[ \t]*\n[ \t]*)?"
 )
 _NUM = r"(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
 _VALUE = rf"(?P<value>{_NUM}(?:\s*(?:[-~–—]|±)\s*{_NUM})?)"
@@ -61,8 +68,27 @@ def _re_escape(text: str) -> str:
     return re.escape(text)
 
 
-def _num_pattern(labels: list[str]) -> str:
-    return _labels(labels) + r"\s*[：:]?\s*" + _OP + r"\s*" + _VALUE + r"\s*" + _UNIT
+def _term_pattern(term: str) -> str:
+    """Boundary only on ASCII-alnum ends; CJK terms stay substring-safe."""
+    esc = _re_escape(term)
+    if term and term[0].isascii() and term[0].isalnum():
+        esc = r"(?<![A-Za-z0-9])" + esc
+    if term and term[-1].isascii() and term[-1].isalnum():
+        esc += r"(?![A-Za-z0-9])"
+    return esc
+
+
+def _flag_value(terms: list[str]) -> str:
+    ordered = sorted(set(terms), key=lambda x: (-len(x), x))
+    return r"(?P<value>" + "|".join(_term_pattern(t) for t in ordered) + r")"
+
+
+def _num_pattern(
+    labels: list[str], unit_alt: str | None = None, skip_code: bool = False
+) -> str:
+    unit = rf"(?:\s*(?P<unit>{unit_alt or _UNIT_ALT})(?![A-Za-z0-9]))?"
+    code = _CODE_LINE if skip_code else ""
+    return _labels(labels) + r"\s*[：:]?\s*" + code + _OP + r"\s*" + _VALUE + r"\s*" + unit
 
 
 def _rule(
@@ -112,13 +138,15 @@ def _num_rule(
     unit: str,
     *,
     require_unit: int = 0,
+    unit_alt: str | None = None,
+    skip_code: bool = False,
     notes: str | None = None,
 ) -> dict[str, Any]:
     return _rule(
         rule_id,
         canonical_id,
         "num",
-        _num_pattern(labels),
+        _num_pattern(labels, unit_alt, skip_code),
         unit_default=unit,
         require_unit=require_unit,
         notes=notes,
@@ -245,6 +273,56 @@ RULES.append(
     )
 )
 
+# --- clinical text added for 360ID alignment -----------------------------
+RULES.append(
+    _rule(
+        "cln.past_history",
+        "cln.past_history",
+        "text",
+        (
+            r"(?<![A-Za-z0-9\u4e00-\u9fff])既往史[ \t]*(?:[：:][ \t]*)?"
+            r"(?P<value>[^\n。]{1,500})"
+        ),
+        notes="360ID history text; stop at line end or first sentence period",
+    )
+)
+RULES.append(
+    _rule(
+        "cln.personal_history",
+        "cln.personal_history",
+        "text",
+        (
+            r"(?<![A-Za-z0-9\u4e00-\u9fff])个人史[ \t]*(?:[：:][ \t]*)?"
+            r"(?P<value>[^\n。]{1,500})"
+        ),
+        notes="360ID person text; boundary avoids 疾病个人史 suffixes",
+    )
+)
+RULES.append(
+    _rule(
+        "cln.blood_viscosity",
+        "cln.blood_viscosity",
+        "text",
+        (
+            r"(?<![A-Za-z0-9\u4e00-\u9fff])(?:血液流变学|全血粘度|血粘度)"
+            r"[ \t]*(?:[：:][ \t]*)?(?P<value>[^\n。]{1,500})"
+        ),
+        notes="360ID XN text (legacy 血粘 tail)",
+    )
+)
+RULES.append(
+    _rule(
+        "cln.fecal_routine",
+        "cln.fecal_routine",
+        "text",
+        (
+            r"(?<![A-Za-z0-9\u4e00-\u9fff])(?:粪便常规|大便常规|便常规|粪常规)"
+            r"[ \t]*(?:[：:][ \t]*)?(?P<value>[^\n。]{1,500})"
+        ),
+        notes="360ID FAC text (legacy fecal routine)",
+    )
+)
+
 # --- history flags -------------------------------------------------------
 _NEG_Q = r"(?P<qualifier>否认|无|未见|未发现|未患|排除|不伴)?"
 RULES.append(
@@ -320,6 +398,66 @@ RULES.append(
     )
 )
 
+# --- expanded 360ID comorbidity / outcome flags --------------------------
+# One canonical_id per clinically distinct concept; legacy 360ID composite
+# columns map to the union of the listed canonical fields (see HANDOFF).
+ALIGNED_FLAGS: list[tuple[str, list[str]]] = [
+    ("cln.critical_illness", ["危重"]),
+    ("cln.resuscitation", ["抢救"]),
+    ("cln.death", ["死亡"]),
+    ("cln.auto_discharge", ["自动出院"]),
+    ("cln.copd", ["AECOPD", "COPD", "慢性阻塞性肺病", "慢性阻塞性肺疾病"]),
+    ("cln.respiratory_failure", ["呼吸衰竭", "呼衰"]),
+    ("cln.pulmonary_hypertension", ["肺动脉高压"]),
+    ("cln.atherosclerosis", ["动脉粥样硬化"]),
+    ("cln.ckd", ["CKD", "慢性肾病", "慢性肾脏病"]),
+    ("cln.renal_failure", ["肾功能不全", "肾衰竭"]),
+    ("cln.hepatorenal_syndrome", ["肝肾综合征"]),
+    ("cln.splenomegaly", ["脾大", "脾肿大", "脾亢", "脾功能亢进"]),
+    ("cln.splenic_infarction", ["脾梗死"]),
+    ("cln.post_splenectomy", ["脾切", "脾术后", "脾缺失"]),
+    ("cln.hepatic_encephalopathy", ["肝性脑病", "肝脑", "代谢性脑病"]),
+    ("cln.cognitive_impairment", ["认知功能障碍"]),
+    ("cln.anxiety", ["焦虑症", "焦虑障碍", "焦虑状态"]),
+    ("cln.epilepsy", ["癫痫"]),
+    ("cln.parkinson", ["帕金森"]),
+    ("cln.schizophrenia", ["精神分裂症"]),
+    ("cln.gi_bleeding", ["上消化道出血", "静脉曲张破裂出血", "消化道出血"]),
+    ("cln.ascites", ["腹水", "腹腔积液"]),
+    ("cln.hyperlipidemia", ["高脂血症", "高血脂", "血脂异常"]),
+    ("cln.cirrhosis", ["肝硬化"]),
+    ("cln.intestinal_polyp", ["息肉"]),
+    ("cln.intestinal_obstruction", ["肠梗阻"]),
+    ("cln.colorectal_cancer", ["结肠癌", "结肠MT", "直肠癌", "直肠MT", "结直肠癌"]),
+    ("cln.malignancy", ["腺癌", "MT"]),
+    ("cln.cholecystitis", ["胆囊炎"]),
+    ("cln.cholangitis", ["胆管炎"]),
+    ("cln.anemia", ["贫血"]),
+    ("cln.appendicitis", ["阑尾炎"]),
+    ("cln.ulcer", ["溃疡"]),
+    ("cln.urinary_infection", ["泌尿系感染", "尿路感染", "泌尿道感染", "肾盂肾炎"]),
+]
+
+_ALIGNED_FLAG_PATTERNS = {
+    # 病案首页 templates contain "死亡患者尸检" / "4.死亡 5.其他" on
+    # every admission; "抢救：\n次\n成功：\n次" is likewise a blank field.
+    "cln.death": r"(?P<value>死亡(?!\s*(?:患者尸检|\d+\.其他|\d+\.)))",
+    "cln.resuscitation": r"(?P<value>抢救(?!\s*[：:]\s*次))",
+}
+
+for _rid, _terms in ALIGNED_FLAGS:
+    RULES.append(
+        _rule(
+            _rid,
+            _rid,
+            "enum",
+            _NEG_Q + r"\s*" + _ALIGNED_FLAG_PATTERNS.get(_rid, _flag_value(_terms)),
+            enum_id="binary",
+            label_value="Positive",
+            notes="360ID-aligned comorbidity / outcome flag",
+        )
+    )
+
 # --- labs / tumour markers ------------------------------------------------
 LAB_RULES: list[tuple[str, str, list[str], str]] = [
     ("lab.alt", "lab.alt", ["谷丙转氨酶", "丙氨酸氨基转移酶", "ALT"], "U/L"),
@@ -360,7 +498,20 @@ LAB_RULES: list[tuple[str, str, list[str], str]] = [
     ("lab.inr", "lab.inr", ["国际标准化比值", "INR"], "ratio"),
     ("lab.fibrinogen", "lab.fibrinogen", ["纤维蛋白原", "FIB", "Fibrinogen"], "g/L"),
     ("lab.ddimer", "lab.ddimer", ["D-二聚体", "D二聚体", "D-Dimer", "DD"], "mg/L FEU"),
+    ("lab.ammonia", "lab.ammonia", ["血氨", "血浆氨", "氨"], "umol/L"),
+    ("lab.tba", "lab.tba", ["总胆汁酸", "TBA"], "umol/L"),
+    ("lab.lactate", "lab.lactate", ["乳酸", "LAC"], "mmol/L"),
+    ("lab.insulin", "lab.insulin", ["血清胰岛素", "胰岛素", "INS"], "pmol/L"),
+    ("lab.ferritin", "lab.ferritin", ["铁蛋白", "血清铁蛋白", "FERRITIN"], "ng/mL"),
+    ("lab.hbsag", "lab.hbsag", ["乙肝表面抗原", "HBsAg"], "IU/mL"),
+    ("lab.po2", "lab.po2", ["血氧分压", "动脉血氧分压", "PaO2", "PO2"], "kPa"),
+    ("lab.pco2", "lab.pco2", ["二氧化碳分压", "动脉血二氧化碳分压", "PaCO2", "PCO2"], "kPa"),
 ]
+
+_SKIP_CODE_LAB_RULES = {
+    "lab.ammonia", "lab.tba", "lab.lactate", "lab.insulin",
+    "lab.ferritin", "lab.hbsag", "lab.po2", "lab.pco2",
+}
 
 for _rid, _cid, _labs, _unit in LAB_RULES:
     RULES.append(
@@ -370,6 +521,8 @@ for _rid, _cid, _labs, _unit in LAB_RULES:
             _labs,
             _unit,
             require_unit=1 if _cid == "lab.ddimer" else 0,
+            unit_alt=_UNIT_ALT_WITH_KPA if _cid in {"lab.po2", "lab.pco2"} else None,
+            skip_code=_cid in _SKIP_CODE_LAB_RULES,
             notes="D-dimer requires an explicit unit because FEU/DDU is assay-dependent"
             if _cid == "lab.ddimer"
             else None,
@@ -573,6 +726,68 @@ _add("lab.hgb", [
     _fx("lab.hgb", 2, "pos", "血红蛋白 12.5 g/dL", expected_value="125", expected_unit="g/L",
         note="g/dL -> g/L factor 10"),
     _fx("lab.hgb", 3, "neg", "HbA1c 6.5 %"),
+])
+
+# --- 360ID alignment: text, flags, and missing analytes -------------------
+_add("cln.past_history", [
+    _fx("cln.past_history", 1, "pos", "既往史：否认肝炎史。", expected_value="否认肝炎史"),
+    _fx("cln.past_history", 2, "neg", "个人史：吸烟20年。"),
+])
+_add("cln.personal_history", [
+    _fx("cln.personal_history", 1, "pos", "个人史：吸烟20年。", expected_value="吸烟20年"),
+    _fx("cln.personal_history", 2, "neg", "直肠恶性肿瘤个人史：吸烟20年",
+        note="disease-history suffix must not match"),
+])
+_add("cln.blood_viscosity", [
+    _fx("cln.blood_viscosity", 1, "pos", "血粘度：全血低切 8.34，高切 4.23",
+        expected_value="全血低切 8.34,高切 4.23"),
+    _fx("cln.blood_viscosity", 2, "neg", "血常规：正常"),
+])
+_add("cln.fecal_routine", [
+    _fx("cln.fecal_routine", 1, "pos", "便常规：隐血试验阴性", expected_value="隐血试验阴性"),
+    _fx("cln.fecal_routine", 2, "neg", "血常规：正常"),
+])
+
+for _rid, _terms in ALIGNED_FLAGS:
+    _add(_rid, [
+        _fx(_rid, 1, "pos", _terms[0], expected_value="Positive"),
+        _fx(_rid, 2, "neg", "患者一般情况良好"),
+    ])
+
+_add("lab.ammonia", [
+    _fx("lab.ammonia", 1, "pos", "血氨 45 umol/L", expected_value="45", expected_unit="umol/L"),
+    _fx("lab.ammonia", 2, "neg", "ALT 45 U/L"),
+])
+_add("lab.tba", [
+    _fx("lab.tba", 1, "pos", "总胆汁酸 4.7 umol/L", expected_value="4.7", expected_unit="umol/L"),
+    _fx("lab.tba", 2, "neg", "总胆红素 20.5 umol/L"),
+])
+_add("lab.lactate", [
+    _fx("lab.lactate", 1, "pos", "乳酸 2.1 mmol/L", expected_value="2.1", expected_unit="mmol/L"),
+    _fx("lab.lactate", 2, "neg", "乳酸脱氢酶 200 U/L"),
+])
+_add("lab.insulin", [
+    _fx("lab.insulin", 1, "pos", "血清胰岛素 12.3 pmol/L", expected_value="12.3",
+        expected_unit="pmol/L"),
+    _fx("lab.insulin", 2, "neg", "门冬胰岛素30 降血糖"),
+])
+_add("lab.ferritin", [
+    _fx("lab.ferritin", 1, "pos", "铁蛋白 31.4 ng/mL", expected_value="31.4", expected_unit="ng/mL"),
+    _fx("lab.ferritin", 2, "neg", "转铁蛋白 2.0 g/L"),
+])
+_add("lab.hbsag", [
+    _fx("lab.hbsag", 1, "pos", "乙肝表面抗原 0.02 IU/mL", expected_value="0.02",
+        expected_unit="IU/mL"),
+    _fx("lab.hbsag", 2, "neg", "乙肝表面抗体 100 mIU/mL"),
+])
+_add("lab.po2", [
+    _fx("lab.po2", 1, "pos", "血氧分压 16.4 kPa", expected_value="16.4", expected_unit="kPa"),
+    _fx("lab.po2", 2, "neg", "血氧饱和度 98 %"),
+])
+_add("lab.pco2", [
+    _fx("lab.pco2", 1, "pos", "二氧化碳分压 4.75 kPa", expected_value="4.75",
+        expected_unit="kPa"),
+    _fx("lab.pco2", 2, "neg", "血氧分压 16.4 kPa"),
 ])
 
 

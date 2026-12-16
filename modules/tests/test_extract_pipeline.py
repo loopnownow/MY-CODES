@@ -331,6 +331,7 @@ def test_normalize_unit():
     assert normalize_unit("109/L") == "10^9/L"
     assert normalize_unit("10*9/L") == "10^9/L"
     assert normalize_unit("µmol/L") == "umol/L"
+    assert normalize_unit("Kpa") == "kPa"
     assert normalize_unit("mg/L FEU") == "mg/L FEU"
     assert normalize_unit("/ul") == "/uL"
     assert normalize_unit("mg/dL") == "mg/dL"
@@ -388,6 +389,53 @@ def test_standard_fallback_meta_for_dict_missing_items(dict_db):
     assert cfg.get_item_meta("lab.hct").decimals == 2
     assert cfg.get_item_meta("lab.egfr").decimals == 1
     assert cfg.get_item_meta("lab.egfr").unit_si == "mL/min/1.73m2"
+
+
+def test_360id_alignment_rules_and_new_fallback_meta(dict_db):
+    cfg = ExtractConfig.from_db(dict_db)
+    ids = {rule.rule_id for rule in cfg.rules}
+    required = {
+        "cln.past_history", "cln.personal_history", "cln.blood_viscosity",
+        "cln.fecal_routine", "cln.critical_illness", "cln.resuscitation",
+        "cln.death", "cln.auto_discharge", "cln.copd",
+        "cln.respiratory_failure", "cln.pulmonary_hypertension",
+        "cln.atherosclerosis", "cln.ckd", "cln.renal_failure",
+        "cln.hepatorenal_syndrome", "cln.splenomegaly",
+        "cln.splenic_infarction", "cln.post_splenectomy",
+        "cln.hepatic_encephalopathy", "cln.cognitive_impairment",
+        "cln.anxiety", "cln.epilepsy", "cln.parkinson",
+        "cln.schizophrenia", "cln.gi_bleeding", "cln.ascites",
+        "cln.hyperlipidemia", "cln.cirrhosis", "cln.intestinal_polyp",
+        "cln.intestinal_obstruction", "cln.colorectal_cancer",
+        "cln.malignancy", "cln.cholecystitis", "cln.cholangitis",
+        "cln.anemia", "cln.appendicitis", "cln.ulcer",
+        "cln.urinary_infection", "lab.ammonia", "lab.tba",
+        "lab.lactate", "lab.insulin", "lab.ferritin", "lab.hbsag",
+        "lab.po2", "lab.pco2",
+    }
+    assert required <= ids
+    for cid, decimals, unit in [
+        ("lab.ammonia", 1, "umol/L"),
+        ("lab.tba", 1, "umol/L"),
+        ("lab.lactate", 1, "mmol/L"),
+        ("lab.insulin", 2, "pmol/L"),
+        ("lab.ferritin", 1, "ng/mL"),
+        ("lab.hbsag", 2, "IU/mL"),
+        ("lab.po2", 2, "kPa"),
+        ("lab.pco2", 2, "kPa"),
+    ]:
+        assert cfg.get_item_meta(cid).decimals == decimals, cid
+        assert cfg.get_item_meta(cid).unit_si == unit, cid
+
+    history = _extract(cfg, "既往史：否认肝炎史。", {"cln.past_history"})
+    assert history and history[0]["value_text"] == "否认肝炎史"
+    assert _extract(cfg, "直肠恶性肿瘤个人史：吸烟20年", {"cln.personal_history"}) == []
+    assert _extract(cfg, "乳酸脱氢酶 200 U/L", {"lab.lactate"}) == []
+    assert _extract(cfg, "转铁蛋白 2.0 g/L", {"lab.ferritin"}) == []
+    po2 = _extract(cfg, "血氧分压 16.4 kPa", {"lab.po2"})
+    assert po2 and po2[0]["value_rounded"] == 16.4 and po2[0]["unit_si"] == "kPa"
+    negated = _extract(cfg, "否认肝硬化", {"cln.cirrhosis"})
+    assert negated and negated[0]["value_enum"] == "Negative"
 
 
 def test_unit_conversion_and_blocked_conversion(dict_db):
