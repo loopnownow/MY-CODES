@@ -1,9 +1,24 @@
 -- schema.sql — 由 schema-v1.md 反编译生成，不要手改。
 -- 生成器：tools/db-library/db5t/mkschema.py
 -- source: schema-v1.md
--- source_sha256: e1e24329b92baf8cc0eb10a459cc258bae35dd2dca4d0df844cabfc1f03a4fb0
--- 用法：newdb.py 按 @section 标记切分，家族库段落已剔除 dict 表（契 3）；全局词典为可选的 @section dict（不参与 newdb 建库）。
+-- source_sha256: ea7d1dff7cb28f9077bc3bd750f97d705725bfa62e8f9daffb42c3460a4944fc
+-- staging_source_sha256: fe9e99ade187ab3d84043a3939dc1d4318201a03cdcd3a272285ca18a2fad177
+-- 用法：newdb.py 按 @section 标记切分，家族库段落已剔除 dict 表（契 3）；全局词典为可选的 @section dict；提取暂存为可选的 @section staging（v1，newdb --with-staging）。
 -- @section dict
+CREATE TABLE canonical_item (
+  canonical_id   TEXT PRIMARY KEY,
+  standard_name  TEXT NOT NULL,
+  unit_si        TEXT,
+  decimals       INTEGER,
+  enum_id        TEXT,
+  cluster        TEXT,
+  status         TEXT NOT NULL DEFAULT 'active',
+  source         TEXT,
+  standard_version TEXT NOT NULL DEFAULT 'v1',
+  description    TEXT,
+  updated_at     TEXT NOT NULL
+);
+
 CREATE TABLE dict(
   scope        TEXT NOT NULL,       -- 'family' | 'proj:<slug>' | 'stage'
   table_name   TEXT NOT NULL,
@@ -147,6 +162,67 @@ CREATE TABLE ref_range (
   confidence TEXT,
   notes TEXT
 );
+
+-- @section staging
+CREATE TABLE IF NOT EXISTS extract_run (
+      run_id TEXT PRIMARY KEY, started_at TEXT NOT NULL, finished_at TEXT,
+      rule_snapshot_sha256 TEXT NOT NULL, src_files TEXT,
+      status TEXT NOT NULL CHECK (status IN ('running','done','failed')),
+      operator TEXT, note TEXT
+    );
+
+CREATE TABLE IF NOT EXISTS extract_hit (
+      hit_id INTEGER PRIMARY KEY,
+      run_id TEXT NOT NULL REFERENCES extract_run(run_id) ON DELETE CASCADE,
+      canonical_id TEXT NOT NULL, rule_id TEXT NOT NULL, rule_version INTEGER NOT NULL,
+      field_kind TEXT NOT NULL, family_uid TEXT,
+      src_id INTEGER REFERENCES src(src_id), src_file TEXT NOT NULL, src_sha256 TEXT,
+      page INTEGER, block_no INTEGER, cell_row INTEGER, cell_col INTEGER,
+      line INTEGER, sent_no INTEGER, char_start INTEGER NOT NULL, char_end INTEGER NOT NULL,
+      matched_text TEXT NOT NULL, label_text TEXT,
+      raw_value TEXT, raw_value2 TEXT, raw_unit TEXT, op TEXT, qualifier TEXT,
+      value_num REAL, value_enum TEXT, value_text TEXT,
+      unit_raw TEXT, unit_si TEXT, conversion_factor TEXT,
+      decimals INTEGER, value_rounded REAL, plausibility TEXT,
+      review_reason TEXT,
+      status TEXT NOT NULL DEFAULT 'staged'
+        CHECK (status IN ('staged','accepted','rejected','promoted')),
+      reader TEXT,
+      created_at TEXT NOT NULL
+    );
+
+CREATE TABLE IF NOT EXISTS extract_review (
+      review_id INTEGER PRIMARY KEY,
+      run_id TEXT NOT NULL REFERENCES extract_run(run_id) ON DELETE CASCADE,
+      hit_id INTEGER REFERENCES extract_hit(hit_id) ON DELETE CASCADE,
+      canonical_id TEXT, reason TEXT NOT NULL, severity TEXT NOT NULL DEFAULT 'P2',
+      detail TEXT, status TEXT NOT NULL DEFAULT 'open'
+        CHECK (status IN ('open','resolved','ignored')),
+      resolution TEXT, resolved_by TEXT, resolved_at TEXT, created_at TEXT NOT NULL
+    );
+
+CREATE TABLE IF NOT EXISTS extract_apply (
+      hit_id INTEGER PRIMARY KEY REFERENCES extract_hit(hit_id) ON DELETE CASCADE,
+      run_id TEXT NOT NULL REFERENCES extract_run(run_id),
+      family_uid TEXT NOT NULL,
+      target_table TEXT NOT NULL, target_column TEXT NOT NULL,
+      src_id INTEGER NOT NULL REFERENCES src(src_id), src_row INTEGER,
+      applied_at TEXT NOT NULL
+    );
+
+CREATE INDEX IF NOT EXISTS ix_extract_hit_run_id ON extract_hit(run_id);
+
+CREATE INDEX IF NOT EXISTS ix_extract_hit_canonical_id ON extract_hit(canonical_id);
+
+CREATE INDEX IF NOT EXISTS ix_extract_hit_status ON extract_hit(status);
+
+CREATE INDEX IF NOT EXISTS ix_extract_review_run_id ON extract_review(run_id);
+
+CREATE INDEX IF NOT EXISTS ix_extract_review_hit_id ON extract_review(hit_id);
+
+CREATE INDEX IF NOT EXISTS ix_extract_review_status ON extract_review(status);
+
+CREATE INDEX IF NOT EXISTS ix_extract_apply_run_id ON extract_apply(run_id);
 
 -- @section family
 PRAGMA journal_mode=WAL;

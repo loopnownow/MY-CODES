@@ -14,10 +14,9 @@ available in the dictionary.
 The 2026-12-16 expansion aligns the remaining 360ID clinical items: history /
 personal-history text, expanded comorbidity flags, blood-viscosity / fecal
 routine text, and TBA, ammonia, lactate, insulin, ferritin, HBsAg, PaO2,
-PaCO2.  New numeric items use the temporary metadata carrier in
-``modules.utils.u_extract.STANDARD_FALLBACK_META`` until a canonical item
-definition table exists.  PHI fields (name / ID card / admission and visit
-numbers / dates) are still deliberately not given rules.
+PaCO2.  Their metadata now lives in the global ``canonical_item`` definition
+layer (seed: ``modules.utils.standard_v1_items``).  PHI fields (name / ID card
+/ admission and visit numbers / dates) remain deliberately without rules.
 """
 from __future__ import annotations
 
@@ -39,6 +38,7 @@ _UNIT_ALT = (
     r"|%|mmHg|cm|kg(?:\s*/\s*m2)?|ratio|s|mL|fL|pg)"
 )
 _UNIT_ALT_WITH_KPA = _UNIT_ALT.replace("|%|mmHg|", "|%|mmHg|kPa|")
+_HBSAG_UNIT_ALT = _UNIT_ALT_WITH_KPA + r"|COI"
 _CODE_LINE = (
     r"(?:(?:AUTO\d{3,6}|0\d{5,7}|[A-Za-z][A-Za-z0-9_./-]{1,11})[ \t]*\n[ \t]*)?"
 )
@@ -46,6 +46,23 @@ _NUM = r"(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
 _VALUE = rf"(?P<value>{_NUM}(?:\s*(?:[-~–—]|±)\s*{_NUM})?)"
 _OP = r"(?P<op>[<>≤≥]=?)?"
 _UNIT = rf"(?:\s*(?P<unit>{_UNIT_ALT})(?![A-Za-z0-9]))?"
+
+# The original 53 extraction rules were migrated to v2 with optional HIS
+# project-code lines (``label\n<code>\nvalue``); HBsAg also moves to v2 for
+# its quantitative/qualitative split.  Other 360ID-aligned rules keep v1.
+V2_RULE_IDS = frozenset({
+    "cln.age", "cln.sex", "cln.sbp", "cln.dbp", "cln.diagnosis", "pth.dx",
+    "pth.histology", "cln.hypertension", "cln.diabetes",
+    "cln.family_history.pos", "cln.family_history.neg", "cln.smoking.never",
+    "cln.smoking.former", "cln.smoking.current", "lab.alt", "lab.ast",
+    "lab.alb", "lab.tbil", "lab.dbil", "lab.tp", "lab.alp", "lab.ggt",
+    "lab.wbc", "lab.rbc", "lab.hgb", "lab.hct", "lab.plt",
+    "lab.neutrophil", "lab.lymphocyte", "lab.crp", "lab.urea", "lab.bun",
+    "lab.creatinine", "lab.ua", "lab.glucose", "lab.hba1c", "lab.tc",
+    "lab.tg", "lab.ldl_c", "lab.hdl_c", "lab.afp", "lab.cea", "lab.ca125",
+    "lab.ca153", "lab.ca199", "lab.ca724", "lab.he4", "lab.pt", "lab.aptt",
+    "lab.inr", "lab.fibrinogen", "lab.ddimer", "lab.egfr", "lab.hbsag",
+})
 
 
 def _labels(labels: list[str]) -> str:
@@ -110,7 +127,7 @@ def _rule(
 ) -> dict[str, Any]:
     return {
         "rule_id": rule_id,
-        "version": 1,
+        "version": 2 if rule_id in V2_RULE_IDS else 1,
         "canonical_id": canonical_id,
         "field_kind": field_kind,
         "priority": priority,
@@ -168,7 +185,7 @@ def _fx(
         expect_hit = 1 if polarity == "pos" else 0
     return {
         "rule_id": rule_id,
-        "rule_version": 1,
+        "rule_version": 2 if rule_id in V2_RULE_IDS else 1,
         "fixture_no": fixture_no,
         "polarity": polarity,
         "text": text,
@@ -193,6 +210,7 @@ RULES.append(
         "num",
         (
             r"(?:(?:(?<![A-Za-z])(?:年龄|Age)\s*[：:]?\s*)|(?<=当前)\s*)"
+            + _CODE_LINE
             + _OP
             + r"\s*"
             + rf"(?P<value>{_NUM})"
@@ -220,7 +238,8 @@ RULES.append(
         "cln.sbp",
         "cln.sbp",
         "num",
-        r"(?:血压|BP)\s*[：:]?\s*(?P<value>\d{2,3})\s*/\s*\d{2,3}\s*(?P<unit>mmHg)?",
+        r"(?:血压|BP)\s*[：:]?\s*" + _CODE_LINE
+        + r"(?P<value>\d{2,3})\s*/\s*\d{2,3}\s*(?P<unit>mmHg)?",
         unit_default="mmHg",
         notes="systolic of 血压 120/80 mmHg",
     )
@@ -230,7 +249,8 @@ RULES.append(
         "cln.dbp",
         "cln.dbp",
         "num",
-        r"(?:血压|BP)\s*[：:]?\s*\d{2,3}\s*/\s*(?P<value>\d{2,3})\s*(?P<unit>mmHg)?",
+        r"(?:血压|BP)\s*[：:]?\s*" + _CODE_LINE
+        + r"\d{2,3}\s*/\s*(?P<value>\d{2,3})\s*(?P<unit>mmHg)?",
         unit_default="mmHg",
         notes="diastolic of 血压 120/80 mmHg",
     )
@@ -503,15 +523,9 @@ LAB_RULES: list[tuple[str, str, list[str], str]] = [
     ("lab.lactate", "lab.lactate", ["乳酸", "LAC"], "mmol/L"),
     ("lab.insulin", "lab.insulin", ["血清胰岛素", "胰岛素", "INS"], "pmol/L"),
     ("lab.ferritin", "lab.ferritin", ["铁蛋白", "血清铁蛋白", "FERRITIN"], "ng/mL"),
-    ("lab.hbsag", "lab.hbsag", ["乙肝表面抗原", "HBsAg"], "IU/mL"),
     ("lab.po2", "lab.po2", ["血氧分压", "动脉血氧分压", "PaO2", "PO2"], "kPa"),
     ("lab.pco2", "lab.pco2", ["二氧化碳分压", "动脉血二氧化碳分压", "PaCO2", "PCO2"], "kPa"),
 ]
-
-_SKIP_CODE_LAB_RULES = {
-    "lab.ammonia", "lab.tba", "lab.lactate", "lab.insulin",
-    "lab.ferritin", "lab.hbsag", "lab.po2", "lab.pco2",
-}
 
 for _rid, _cid, _labs, _unit in LAB_RULES:
     RULES.append(
@@ -522,7 +536,7 @@ for _rid, _cid, _labs, _unit in LAB_RULES:
             _unit,
             require_unit=1 if _cid == "lab.ddimer" else 0,
             unit_alt=_UNIT_ALT_WITH_KPA if _cid in {"lab.po2", "lab.pco2"} else None,
-            skip_code=_cid in _SKIP_CODE_LAB_RULES,
+            skip_code=True,
             notes="D-dimer requires an explicit unit because FEU/DDU is assay-dependent"
             if _cid == "lab.ddimer"
             else None,
@@ -538,6 +552,7 @@ RULES.append(
         (
             r"(?<![A-Za-z0-9\u4e00-\u9fff])(?:估算肾小球滤过率|(?-i:eGFR|egfr))"
             r"(?![A-Za-z0-9])\s*[：:]?\s*"
+            + _CODE_LINE
             + _OP
             + r"\s*"
             + _VALUE
@@ -546,6 +561,54 @@ RULES.append(
         ),
         unit_default="mL/min/1.73m2",
         notes="only eGFR/egfr (kidney) or the Chinese label; EGFR is not auto-filled",
+    )
+)
+
+# HBsAg is both a quantitative assay and a qualitative positive/negative call.
+# A quantitative value requires a quantitative unit; the qualitative rule owns
+# reports that only state positive/negative.
+_HBSAG_LABEL = (
+    r"(?<![A-Za-z0-9\u4e00-\u9fff])(?:"
+    r"乙肝表面抗原(?![A-Za-z\u4e00-\u9fff])|HBsAg(?![A-Za-z0-9]))"
+)
+RULES.append(
+    _rule(
+        "lab.hbsag",
+        "lab.hbsag",
+        "num",
+        (
+            _HBSAG_LABEL
+            + r"\s*[：:]?\s*"
+            + _CODE_LINE
+            + _OP
+            + r"\s*"
+            + _VALUE
+            + r"(?:\s*(?P<qualifier>[（(]\s*[+-]\s*[）)]|[+-]))?\s*"
+            + r"(?:\s*(?P<unit>"
+            + _HBSAG_UNIT_ALT
+            + r")(?![A-Za-z0-9]))?"
+        ),
+        unit_default="IU/mL",
+        require_unit=1,
+        notes=(
+            "quantitative HBsAg requires a quantitative unit; COI / S/CO are "
+            "reviewed via unit_conversion; qualitative text is lab.hbsag.qual"
+        ),
+    )
+)
+RULES.append(
+    _rule(
+        "lab.hbsag.qual",
+        "lab.hbsag",
+        "enum",
+        (
+            _HBSAG_LABEL
+            + r"\s*[：:]?\s*[（(]?\s*"
+            + r"(?P<value>阳性|阴性|Positive|Negative|[+-])"
+            + r"\s*[）)]?"
+        ),
+        enum_id="binary",
+        notes="qualitative HBsAg positive/negative; numeric values are lab.hbsag",
     )
 )
 
@@ -770,6 +833,8 @@ _add("lab.insulin", [
     _fx("lab.insulin", 1, "pos", "血清胰岛素 12.3 pmol/L", expected_value="12.3",
         expected_unit="pmol/L"),
     _fx("lab.insulin", 2, "neg", "门冬胰岛素30 降血糖"),
+    _fx("lab.insulin", 3, "pos", "血清胰岛素 12.3 mIU/L", expected_value="12.3",
+        note="mIU/L -> pmol/L is assay/kit dependent; staged for review"),
 ])
 _add("lab.ferritin", [
     _fx("lab.ferritin", 1, "pos", "铁蛋白 31.4 ng/mL", expected_value="31.4", expected_unit="ng/mL"),
@@ -778,17 +843,98 @@ _add("lab.ferritin", [
 _add("lab.hbsag", [
     _fx("lab.hbsag", 1, "pos", "乙肝表面抗原 0.02 IU/mL", expected_value="0.02",
         expected_unit="IU/mL"),
-    _fx("lab.hbsag", 2, "neg", "乙肝表面抗体 100 mIU/mL"),
+    _fx("lab.hbsag", 2, "pos", "乙肝表面抗原0.021(-) IU/ml", expected_value="0.02",
+        expected_unit="IU/mL", note="real HIS layout: value + (-) + IU/ml"),
+    _fx("lab.hbsag", 3, "pos", "乙肝表面抗原53.66 IU/ml+", expected_value="53.66",
+        expected_unit="IU/mL", note="real HIS layout: value + IU/ml + plus flag"),
+    _fx("lab.hbsag", 4, "pos", "乙肝表面抗原 10 S/CO", expected_value="10",
+        note="S/CO -> IU/mL blocked; review"),
+    _fx("lab.hbsag", 5, "neg", "乙肝表面抗体 100 mIU/mL"),
+])
+_add("lab.hbsag.qual", [
+    _fx("lab.hbsag.qual", 1, "pos", "乙肝表面抗原 阴性", expected_value="Negative"),
+    _fx("lab.hbsag.qual", 2, "pos", "HBsAg(-)", expected_value="Negative"),
+    _fx("lab.hbsag.qual", 3, "pos", "乙肝表面抗原 阳性", expected_value="Positive"),
+    _fx("lab.hbsag.qual", 4, "neg", "乙肝表面抗原 0.02 IU/mL"),
 ])
 _add("lab.po2", [
     _fx("lab.po2", 1, "pos", "血氧分压 16.4 kPa", expected_value="16.4", expected_unit="kPa"),
     _fx("lab.po2", 2, "neg", "血氧饱和度 98 %"),
+    _fx("lab.po2", 3, "pos", "血氧分压 120 mmHg", expected_value="16.0", expected_unit="kPa",
+        note="mmHg -> kPa exact SI conversion"),
 ])
 _add("lab.pco2", [
     _fx("lab.pco2", 1, "pos", "二氧化碳分压 4.75 kPa", expected_value="4.75",
         expected_unit="kPa"),
     _fx("lab.pco2", 2, "neg", "血氧分压 16.4 kPa"),
+    _fx("lab.pco2", 3, "pos", "二氧化碳分压 35.6 mmHg", expected_value="4.75",
+        expected_unit="kPa", note="mmHg -> kPa exact SI conversion"),
 ])
+
+# Template fields from the admission front sheet: these phrases are blank
+# fields / option lists, never patient findings.
+for _rid, _fixtures in {
+    "cln.death": ["死亡患者尸检", "4.死亡 5.其他"],
+    "cln.resuscitation": ["抢救：\n次", "抢救：次"],
+}.items():
+    for _offset, _text in enumerate(_fixtures, 3):
+        FIXTURES.append(_fx(_rid, _offset, "neg", _text,
+                            note="admission template option must not be a hit"))
+
+
+def _add_code_line_fixtures() -> None:
+    """Old numeric rules get a positive fixture in the HIS label/code/value layout."""
+    def next_no(rule_id: str) -> int:
+        return 1 + max(
+            (int(f["fixture_no"]) for f in FIXTURES if f["rule_id"] == rule_id),
+            default=0,
+        )
+
+    for _rid, _cid, _labels, _unit in LAB_RULES:
+        if _rid not in V2_RULE_IDS:
+            continue
+        positives = [
+            f for f in FIXTURES
+            if f["rule_id"] == _rid and f["polarity"] == "pos"
+        ]
+        if not positives:
+            continue
+        first = positives[0]
+        value = str(first.get("expected_value") or "")
+        unit = str(first.get("expected_unit") or _unit or "")
+        text = f"{_labels[0]}\nAUTO1476\n{value} {unit}".strip()
+        FIXTURES.append(
+            _fx(
+                _rid,
+                next_no(_rid),
+                "pos",
+                text,
+                expected_value=value,
+                expected_unit=_unit,
+                note="HIS label/code/value layout",
+            )
+        )
+    for _rid, _text, _value, _unit in (
+        ("cln.age", "年龄\nAUTO1476\n56岁", "56", "years"),
+        ("cln.sbp", "血压\nAUTO1476\n120/80 mmHg", "120", "mmHg"),
+        ("cln.dbp", "血压\nAUTO1476\n120/80 mmHg", "80", "mmHg"),
+        ("lab.egfr", "eGFR\nAUTO1476\n85.5 mL/min/1.73m2", "85.5",
+         "mL/min/1.73m2"),
+    ):
+        FIXTURES.append(
+            _fx(
+                _rid,
+                next_no(_rid),
+                "pos",
+                _text,
+                expected_value=_value,
+                expected_unit=_unit,
+                note="HIS label/code/value layout",
+            )
+        )
+
+
+_add_code_line_fixtures()
 
 
 def duplicate_rule_ids() -> list[str]:

@@ -14,6 +14,9 @@
   <root>/<FAM>/<slug>/<slug>db   子库：meta / src / person / clin / _modules_* / *_value / qc
   <root>/<FAM>/<slug>/目录说明.md  叶内只留这两样；不再有散表 / 原始文件
 
+可选：``--with-staging`` 加建 standard v1 提取暂存模块（extract_run / hit /
+review / apply + 索引，并在 meta 写 staging_version），默认不建，历史库不迁移。
+
 硬规矩：
 - 目标库已存在 → 跳过并 rc=0（绝不覆盖已建好的库，覆盖要走 --force，本脚本不提供）。
 - schema.sql 必须比 schema-v1.md 新（mkschema.py --check 为 OK），否则 rc=2 不建。
@@ -54,8 +57,13 @@ MANIFEST = (
 def split_schema(sql: str):
     if mkschema.MARK_PROJ not in sql or mkschema.MARK_FAM not in sql:
         raise SystemExit('schema.sql 缺 @section 标记，先用 mkschema.py 重新生成')
-    fam, proj = sql.split(mkschema.MARK_PROJ, 1)
-    return fam.split(mkschema.MARK_FAM, 1)[1], proj
+    head, proj = sql.split(mkschema.MARK_PROJ, 1)
+    staging = ''
+    if mkschema.MARK_STAGING in head:
+        before_family, staging_head = head.split(mkschema.MARK_STAGING, 1)
+        staging = staging_head.split(mkschema.MARK_FAM, 1)[0]
+        head = before_family + mkschema.MARK_FAM + staging_head.split(mkschema.MARK_FAM, 1)[1]
+    return head.split(mkschema.MARK_FAM, 1)[1], proj, staging
 
 
 def schema_sql(path: pathlib.Path) -> str:
@@ -122,11 +130,15 @@ def main(argv=None) -> int:
     ap.add_argument('--dry-run', action='store_true')
     ap.add_argument('--family-only', action='store_true', help='只建家族库，不建子库（如 VEGF 无数据）')
     ap.add_argument('--allow-stale', action='store_true', help='允许 schema.sql 与 schema-v1.md 不同步')
+    ap.add_argument(
+        '--with-staging', action='store_true',
+        help='also create the optional standard v1 extraction staging module',
+    )
     a = ap.parse_args(argv)
 
     if not a.allow_stale:
         check_schema_fresh(a.schema, a.schema_md)
-    fam_sql, proj_sql = split_schema(schema_sql(a.schema))
+    fam_sql, proj_sql, staging_sql = split_schema(schema_sql(a.schema))
 
     root = pathlib.Path(a.root)
     fam_db = root / a.family / '_PHI' / f'{a.family}db'
@@ -141,6 +153,11 @@ def main(argv=None) -> int:
                  'slug': a.slug, 'built_at': now, 'rule': 'db-build-contract.md',
                  'identity_grain': a.identity_grain,
                  'dict_owner': str(paths.DICT)}
+    if a.with_staging:
+        if not staging_sql.strip():
+            raise SystemExit('schema.sql 缺 @section staging，先用 mkschema.py 重新生成')
+        proj_sql = proj_sql.rstrip() + '\n\n' + staging_sql.strip() + '\n'
+        proj_meta['staging_version'] = mkschema.STAGING_VERSION
     if a.period_unit not in ('', 'singleton'):
         proj_meta['period_unit'] = str(int(a.period_unit))
         fam_meta['period_units'] = str(int(a.period_unit))

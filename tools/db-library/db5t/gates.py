@@ -16,6 +16,10 @@ from pathlib import Path
 import paths as B  # 路径解析集中在这里；DB5T_ROOT 可指向 _DataBase 验切库后的真库
 import d82 as D82  # D82 按表分级与债务基线（cli 与 recorder 共用一份判据）
 
+_REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
 STAGE = pathlib.Path(os.environ.get('DB5T_ROOT') or B.STAGE)
 
 
@@ -2552,8 +2556,8 @@ def _xlsx_shards(xlsx_path: pathlib.Path, tables: set) -> dict:
     return found
 
 
-def d100_table_shards(projs):
-    """D100: at most MAX_TABLE_SHARDS workbook sheets per target table.
+def d106_table_shards(projs):
+    """D106: at most MAX_TABLE_SHARDS workbook sheets per target table.
 
     Counts from map.csv (authoritative target_table, so a renamed sheet
     still counts) and from the current source workbook (sheet names
@@ -2591,6 +2595,529 @@ def d100_table_shards(projs):
     if n_bad == 0 and not out:
         out.append('  · 无同表分片超限')
     return out, n_bad
+
+
+# ``d100_table_shards`` was the old shard gate code; keep the name available
+# for callers while D100 now means the standard v1 7-sheet contract.
+d100_table_shards = d106_table_shards
+
+
+def _gate_iter_pairs(items):
+    """Normalise one path / a list of paths / (label, path) pairs."""
+    if items is None:
+        return
+    if isinstance(items, (str, pathlib.Path)):
+        yield pathlib.Path(items).stem, pathlib.Path(items)
+        return
+    for item in items:
+        if isinstance(item, (str, pathlib.Path)):
+            yield pathlib.Path(item).stem, pathlib.Path(item)
+        else:
+            label, path = item
+            yield str(label), pathlib.Path(path)
+
+
+def _gate_sheetnames(path):
+    from openpyxl import load_workbook
+    wb = load_workbook(path, read_only=True, data_only=True)
+    try:
+        return list(wb.sheetnames)
+    finally:
+        wb.close()
+
+
+def _gate_read_ini(path):
+    """Parse the project's simple key=JSON ini (section headers are ignored)."""
+    if path is None:
+        return {}
+    p = pathlib.Path(path)
+    if not p.exists():
+        return {}
+    vals = {}
+    for raw in p.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith(('#', ';', '[')):
+            continue
+        if '=' not in line:
+            continue
+        k, v = line.split('=', 1)
+        k = k.strip()
+        v = v.strip()
+        try:
+            vals[k] = json.loads(v)
+        except Exception:
+            vals[k] = v.strip('"').strip("'")
+    return vals
+
+
+def _gate_ini_path(project_dir, ini=None):
+    if ini is not None:
+        return pathlib.Path(ini)
+    p = pathlib.Path(project_dir)
+    for cand in (p / 'ref' / 'settings.ini', p / 'settings.ini'):
+        if cand.exists():
+            return cand
+    return p / 'ref' / 'settings.ini'
+
+
+def _gate_workbook_path(project_dir, workbook=None, ini_vals=None):
+    if workbook is not None:
+        return pathlib.Path(workbook)
+    p = pathlib.Path(project_dir)
+    inp = (ini_vals or {}).get('INPUT')
+    if isinstance(inp, str) and inp.strip():
+        cand = p / inp.strip()
+        if cand.exists():
+            return cand
+    for cand in (p / f'{p.name}.xlsx',):
+        if cand.exists():
+            return cand
+    xs = sorted(x for x in p.glob('*.xlsx') if not x.name.startswith('~$'))
+    return xs[0] if xs else p / f'{p.name}.xlsx'
+
+
+def d100_seven_sheets(workbooks):
+    """D100: v1 newer workbooks use exactly cln/rad/qc/icc/meta/phi/changelog."""
+    expected = {'cln', 'rad', 'qc', 'icc', 'meta', 'phi', 'changelog'}
+    out, n = [], 0
+    for label, path in _gate_iter_pairs(workbooks):
+        if not path.exists():
+            out.append(f'  {_P1} {label}: workbook missing: {path.name}')
+            n += 1
+            continue
+        try:
+            names = _gate_sheetnames(path)
+        except Exception as e:
+            out.append(f'  {_P1} {label}: cannot read workbook: {e}')
+            n += 1
+            continue
+        missing = sorted(expected - set(names))
+        extra = sorted(set(names) - expected)
+        if missing or extra:
+            n += 1
+            out.append(
+                f'  {_P1} {label}: sheet contract != 7-set (missing={missing}, extra={extra})'
+            )
+        else:
+            out.append(f'  · {label}: 7-sheet set OK')
+    if not out:
+        out.append('  · no workbook supplied')
+    return out, n
+
+
+d100_workbook_sheets = d100_seven_sheets
+
+
+_PHI_HEADERS = frozenset({
+    'name', 'name_suffix', 'patientname', 'patient_name', 'birthdate',
+    'birth_date', 'studydate', 'study_date', 'phone', 'tel', 'telephone',
+    'id_card', 'idcard', 'address', 'mrn', 'inpatient', 'outpatient',
+    'pathology', 'imaging', 'sample', 'physical', 'physical_exam',
+    'outpatient_no', 'inpatient_no', 'pathology_no', 'imaging_no',
+    'sample_no', 'physical_exam_no', '住院号', '门诊号', '病理号',
+    '影像号', '样本编号', '体检号', '姓名', '出生日期', '检查日期',
+    '电话', '身份证', '地址',
+})
+
+
+def _gate_phi_header(name):
+    return str(name or '').strip().lower() in _PHI_HEADERS
+
+
+def d101_phi_guard(project_dir, *, workbook=None, ini=None):
+    """D101: phi is never referenced by config / analysis / output receipts."""
+    p = pathlib.Path(project_dir)
+    ini_path = _gate_ini_path(p, ini)
+    ini_vals = _gate_read_ini(ini_path)
+    out, n = [], 0
+    # 1) settings.ini must not name phi as a sheet / input.
+    for key, val in sorted(ini_vals.items()):
+        vals = val if isinstance(val, (list, tuple)) else [val]
+        for x in vals:
+            if isinstance(x, str) and x.strip().lower() == 'phi':
+                out.append(f'  !! P0 ini {key} references phi')
+                n += 1
+    wb = _gate_workbook_path(p, workbook, ini_vals)
+    phi_values: set[str] = set()
+    if wb.exists():
+        try:
+            names = _gate_sheetnames(wb)
+        except Exception as e:
+            out.append(f'  {_P1} cannot read workbook: {e}')
+            names = []
+        # analysis entry sheets must not carry sensitive identity headers.
+        try:
+            from openpyxl import load_workbook
+            wb_obj = load_workbook(wb, read_only=True, data_only=True)
+            try:
+                for sname in names:
+                    low = sname.strip().lower()
+                    ws = wb_obj[sname]
+                    header = next(ws.iter_rows(min_row=1, max_row=1, values_only=True), ())
+                    if low in ('cln', 'rad', 'qc', 'icc'):
+                        for h in header:
+                            if h is None:
+                                continue
+                            hlow = str(h).strip().lower()
+                            if hlow in ('patient_id', 'uid'):
+                                continue
+                            if _gate_phi_header(h):
+                                out.append(f'  !! P0 analysis sheet {sname} has PHI-like column {h}')
+                                n += 1
+                    elif low == 'phi':
+                        for row in ws.iter_rows(min_row=1, values_only=True):
+                            if row == header:
+                                continue
+                            for idx, h in enumerate(header):
+                                if idx >= len(row):
+                                    continue
+                                hlow = str(h or '').strip().lower()
+                                if hlow in ('patient_id', 'uid'):
+                                    continue
+                                if not _gate_phi_header(h):
+                                    continue
+                                v = row[idx]
+                                if isinstance(v, str) and len(v.strip()) >= 2:
+                                    phi_values.add(v.strip())
+            finally:
+                wb_obj.close()
+        except Exception as e:
+            out.append(f'  {_P1} cannot inspect workbook sheets: {e}')
+    else:
+        out.append(f'  · no workbook found at {wb.name}')
+
+    # 2) console / preview / export outputs and JSON receipts must not carry
+    #    a phi value.  Only counts are reported, never the values.
+    targets = []
+    for x in p.glob('*.html'):
+        targets.append(x)
+    ref = p / 'ref'
+    if ref.exists():
+        for pat in ('*.html', '*.json', '**/*.html', '**/*.json'):
+            for x in ref.glob(pat):
+                low = x.as_posix().lower()
+                if '/tmp/' in low or '/data/' in low or '/code-gates/' in low:
+                    continue
+                if x not in targets:
+                    targets.append(x)
+    for x in targets:
+        try:
+            txt = x.read_text(encoding='utf-8', errors='ignore')
+        except Exception:
+            continue
+        hits = sum(1 for v in phi_values if v and v in txt)
+        if hits:
+            out.append(f'  !! P0 output {x.name} contains phi value(s): count={hits}')
+            n += hits
+    if n == 0:
+        out.append('  · phi guard OK (ini / analysis headers / output receipts)')
+    return out, n
+
+
+def d102_meta_outcomes(project_dir, *, workbook=None, ini=None, outcome_cols=None):
+    """D102: every selected OUTCOME_COLS is a v1 meta scope=column outcome_candidate."""
+    p = pathlib.Path(project_dir)
+    ini_vals = _gate_read_ini(_gate_ini_path(p, ini))
+    if outcome_cols is None:
+        raw = ini_vals.get('OUTCOME_COLS')
+        outcome_cols = raw if isinstance(raw, (list, tuple)) else []
+    outcome_cols = [str(x) for x in (outcome_cols or []) if str(x).strip()]
+    if not outcome_cols:
+        return ['  · D102 exempt: no OUTCOME_COLS selected'], 0
+    wb = _gate_workbook_path(p, workbook, ini_vals)
+    if not wb.exists():
+        return ['  · D102 exempt: no workbook'], 0
+    try:
+        from modules.utils.u_meta import read_meta_workbook, validate_outcomes
+    except Exception as e:
+        return [f'  {_P1} D102 cannot import meta reader: {e}'], 1
+    meta = read_meta_workbook(wb)
+    if meta is None:
+        return ['  · D102 exempt: no v1 meta sheet'], 0
+    issues = validate_outcomes(meta, outcome_cols)
+    out = [f'  {_P1} {msg}' for msg in issues]
+    if not issues:
+        out.append('  · D102 OK: every selected outcome is meta-marked')
+    return out, len(issues)
+
+
+def d103_extract_staging(project_dbs, dict_db):
+    """D103: staging only, review before promote, and active-rule fixtures."""
+    out, n = [], 0
+    # fixture coverage in the global dictionary
+    try:
+        dc = sqlite3.connect(f'file:{pathlib.Path(dict_db).resolve().as_posix()}?mode=ro', uri=True)
+    except sqlite3.Error as e:
+        out.append(f'  {_P1} D103 cannot open dict DB: {e}')
+        return out, 1
+    try:
+        if not _table_names_for_gate(dc, 'extract_rule'):
+            out.append(f'  {_P1} D103 dict DB has no extract_rule table')
+            n += 1
+        else:
+            rules = dc.execute(
+                "SELECT rule_id, version FROM extract_rule WHERE status='active'"
+            ).fetchall()
+            fixtures = set()
+            if _table_names_for_gate(dc, 'extract_fixture'):
+                fixtures = {
+                    (str(r[0]), int(r[1]), str(r[2]))
+                    for r in dc.execute(
+                        'SELECT rule_id, rule_version, polarity FROM extract_fixture'
+                    )
+                }
+            missing = []
+            for rid, ver in rules:
+                pols = {p for r, v, p in fixtures if r == str(rid) and v == int(ver)}
+                if 'pos' not in pols or 'neg' not in pols:
+                    missing.append(f'{rid} v{ver}')
+            if missing:
+                n += len(missing)
+                out.append(f'  {_P1} D103 active rules missing pos/neg fixture: {len(missing)}')
+                for m in missing[:12]:
+                    out.append(f'    · {m}')
+            else:
+                out.append(f'  · D103 fixture coverage OK ({len(rules)} active rules)')
+    finally:
+        dc.close()
+    for label, path in _gate_iter_pairs(project_dbs):
+        if not path.exists():
+            out.append(f'  {_P1} D103 {label}: project DB missing')
+            n += 1
+            continue
+        try:
+            c = sqlite3.connect(f'file:{path.resolve().as_posix()}?mode=ro', uri=True)
+        except sqlite3.Error as e:
+            out.append(f'  {_P1} D103 {label}: cannot open DB: {e}')
+            n += 1
+            continue
+        try:
+            tabs = {r[0] for r in c.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            )}
+            missing_tabs = [t for t in ('extract_run', 'extract_hit', 'extract_review', 'extract_apply')
+                            if t not in tabs]
+            if missing_tabs:
+                n += len(missing_tabs)
+                out.append(f'  {_P1} D103 {label}: missing staging tables {missing_tabs}')
+                continue
+            bad_apply = c.execute(
+                "SELECT COUNT(*) FROM extract_apply a LEFT JOIN extract_hit h ON h.hit_id=a.hit_id "
+                "WHERE h.hit_id IS NULL OR h.status<>'promoted'"
+            ).fetchone()[0]
+            missing_apply = c.execute(
+                "SELECT COUNT(*) FROM extract_hit h LEFT JOIN extract_apply a ON a.hit_id=h.hit_id "
+                "WHERE h.status='promoted' AND a.hit_id IS NULL"
+            ).fetchone()[0]
+            open_promoted = c.execute(
+                "SELECT COUNT(*) FROM extract_hit h JOIN extract_review r ON r.hit_id=h.hit_id "
+                "WHERE h.status='promoted' AND r.status='open'"
+            ).fetchone()[0]
+            bad = bad_apply + missing_apply + open_promoted
+            if bad:
+                n += bad
+                out.append(
+                    f'  {_P1} D103 {label}: apply/status violations={bad} '
+                    f'(bad_apply={bad_apply}, promoted_without_apply={missing_apply}, '
+                    f'promoted_with_open_review={open_promoted})'
+                )
+            else:
+                out.append(f'  · D103 {label}: staging/promotion state OK')
+        finally:
+            c.close()
+    return out, n
+
+
+def _table_names_for_gate(conn, table):
+    return conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)
+    ).fetchone() is not None
+
+
+def d104_missingness_drop(project_dir, *, workbook=None, ini=None, receipt=None):
+    """D104: analysis-entry >50% drop has a receipt, mirror and protected cols."""
+    p = pathlib.Path(project_dir)
+    ini_vals = _gate_read_ini(_gate_ini_path(p, ini))
+    wb = _gate_workbook_path(p, workbook, ini_vals)
+    receipt_path = pathlib.Path(receipt) if receipt is not None else p / 'ref' / 'qc_missingness_drop.json'
+    out, n = [], 0
+    if not wb.exists():
+        return ['  · D104 exempt: no workbook'], 0
+    try:
+        import pandas as pd
+        from modules.utils.u_meta import read_meta_workbook
+    except Exception as e:
+        return [f'  {_P1} D104 cannot import reader: {e}'], 1
+    try:
+        names = _gate_sheetnames(wb)
+    except Exception as e:
+        return [f'  {_P1} D104 cannot read workbook: {e}'], 1
+    sheets = []
+    for s in (
+        ini_vals.get('CLIN_SHEET') or 'cln',
+        ini_vals.get('RAD_SHEET') or 'rad',
+    ):
+        if isinstance(s, str) and s.strip() and s not in sheets and s in names:
+            sheets.append(s)
+    protected = {
+        'Patient_ID', 'patient_id', 'Split', 'Group', 'group',
+        'Time_to_Event', 'time_to_event', 'Time', 'time',
+        'SURVIVAL_TIME', 'ipcw_time',
+    }
+    for key in (
+        'CLIN_ID_COL', 'RAD_ID_COL', 'SPLIT_COL', 'SURVIVAL_TIME_COL',
+        'TD_IPCW_TIME_COL', 'GROUP_SOURCE_COL', 'SUBGROUP_COL', 'GROUP_COL_KEYWORD',
+    ):
+        v = ini_vals.get(key)
+        if isinstance(v, str) and v.strip():
+            protected.add(v.strip())
+    for key in ('OUTCOME_COLS', 'RAD_ID_COLS'):
+        v = ini_vals.get(key)
+        if isinstance(v, (list, tuple)):
+            protected.update(str(x).strip() for x in v if str(x).strip())
+    high: dict[str, float] = {}
+    basis_label = 'whole analysis cohort'
+    for sheet in sheets:
+        try:
+            df = pd.read_excel(wb, sheet_name=sheet)
+        except Exception as e:
+            out.append(f'  {_P1} D104 cannot read sheet {sheet}: {e}')
+            n += 1
+            continue
+        split_col = ini_vals.get('SPLIT_COL') or ('Split' if 'Split' in df.columns else '')
+        if isinstance(split_col, str) and split_col and split_col in df.columns:
+            train_mask = df[split_col].map(
+                lambda x: isinstance(x, str) and x.strip().lower() == 'train'
+            )
+            basis = df[train_mask] if bool(train_mask.any()) else df
+            basis_label = 'train' if bool(train_mask.any()) else 'whole analysis cohort'
+        else:
+            basis = df
+        for col in df.columns:
+            name = str(col)
+            if name in protected:
+                continue
+            low = name.lower()
+            if (low in {'time', 'time_to_event', 'survival_time', 'ipcw_time'}
+                    or low.startswith('time_') or low.endswith('_time')
+                    or 'time_to_event' in low):
+                continue
+            s = basis[col]
+            miss = s.isna() | s.map(
+                lambda x: isinstance(x, str) and x.strip().lower() == 'missing'
+            )
+            rate = float(miss.mean()) if len(basis) else 0.0
+            if rate > 0.5:
+                high[name] = max(high.get(name, 0.0), rate)
+    receipt_cols: dict[str, float] = {}
+    if receipt_path.exists():
+        try:
+            data = json.loads(receipt_path.read_text(encoding='utf-8'))
+            entries = data.get('dropped', [])
+            if not isinstance(entries, list):
+                raise ValueError('dropped is not a list')
+            for e in entries:
+                c = str(e.get('column'))
+                rate = float(e.get('missing_rate'))
+                receipt_cols[c] = rate
+        except Exception as e:
+            out.append(f'  {_P1} D104 in valid missingness receipt: {e}')
+            n += 1
+    if high and not receipt_path.exists():
+        n += 1
+        out.append(
+            f'  {_P1} D104 high-missing columns lack receipt ({basis_label}): '
+            + ', '.join(f'{k}={v:.1%}' for k, v in sorted(high.items())[:12])
+        )
+    if receipt_path.exists():
+        missing_from_receipt = sorted(set(high) - set(receipt_cols))
+        if missing_from_receipt:
+            n += len(missing_from_receipt)
+            out.append(
+                '  ' + _P1 + ' D104 receipt misses high-missing columns: '
+                + ', '.join(missing_from_receipt)
+            )
+        for c, rate in receipt_cols.items():
+            if c in protected:
+                n += 1
+                out.append(f'  {_P1} D104 protected column dropped in receipt: {c}')
+            if not (rate > 0.5):
+                n += 1
+                out.append(f'  {_P1} D104 receipt rate is not >50%: {c}={rate}')
+        # workbook mirror: meta.dropped_columns or a qc row/cell naming the column
+        meta = read_meta_workbook(wb)
+        meta_dropped = None
+        if meta:
+            meta_dropped = meta.get('workbook', {}).get('dropped_columns')
+        qc_cells: set[str] = set()
+        if 'qc' in names:
+            try:
+                qdf = pd.read_excel(wb, sheet_name='qc')
+                for v in qdf.to_numpy().ravel():
+                    if v is not None and not pd.isna(v):
+                        qc_cells.add(str(v).strip())
+            except Exception:
+                pass
+        meta_text = str(meta_dropped or '')
+        for c in receipt_cols:
+            if c in meta_text or c in qc_cells:
+                continue
+            n += 1
+            out.append(f'  {_P1} D104 missing meta/qc mirror for dropped column: {c}')
+    if n == 0:
+        out.append('  · D104 OK: missingness receipt / protected columns / meta-qc mirror')
+    return out, n
+
+
+def d105_cjk_scope(dict_db, project_dbs=()):
+    """D105: CJK only in extract tables (alias/pattern/enum source/fixture text)."""
+    import re as _re
+    cjk = _re.compile(r'[\u3400-\u9fff]')
+    allowed_dict = {
+        'item_alias', 'enum_map', 'extract_rule', 'extract_fixture',
+        'enum_set', 'extract_override',
+    }
+    out, n = [], 0
+
+    def scan(db_path, label, allowed_tables):
+        nonlocal n
+        try:
+            c = sqlite3.connect(f'file:{pathlib.Path(db_path).resolve().as_posix()}?mode=ro', uri=True)
+        except sqlite3.Error as e:
+            out.append(f'  {_P1} D105 {label}: cannot open DB: {e}')
+            n += 1
+            return
+        try:
+            for table in _iter_user_tables(c):
+                low = table.lower()
+                if table in allowed_tables or low.startswith('extract_') or table in ('meta',):
+                    continue
+                for col, typ in _ti(c, table):
+                    if not _is_text(typ) and typ:
+                        continue
+                    try:
+                        vals = c.execute(
+                            f'SELECT {_qi(col)} FROM {_qi(table)} WHERE {_qi(col)} IS NOT NULL'
+                        ).fetchall()
+                    except sqlite3.Error:
+                        continue
+                    hits = sum(1 for (v,) in vals if v is not None and cjk.search(str(v)))
+                    if hits:
+                        out.append(
+                            f'  {_P1} D105 {label}.{table}.{col}: CJK cells={hits}'
+                        )
+                        n += hits
+        finally:
+            c.close()
+
+    if dict_db and pathlib.Path(dict_db).exists():
+        scan(dict_db, 'dict', allowed_dict)
+    for label, path in _gate_iter_pairs(project_dbs):
+        if path.exists():
+            scan(path, label, set())
+    if n == 0:
+        out.append('  · D105 CJK scope OK')
+    return out, n
 
 
 def main():
@@ -2835,11 +3362,11 @@ def main():
     _l99, _n99 = d99_enum_domain()
     out.append('\n== D99 枚举值域（report-only，不判级）')
     out.extend(_l99)
-    _l100, _n100 = d100_table_shards(PROJ)
-    out.append(f'\n== D100 同表工作单分片（同一张表最多 {MAX_TABLE_SHARDS} 单；整簿不设上限）：{_n100} 项')
+    _l100, _n100 = d106_table_shards(PROJ)
+    out.append(f'\n== D106 同表工作单分片（同一张表最多 {MAX_TABLE_SHARDS} 单；整簿不设上限）：{_n100} 项')
     out.extend(_l100)
     if _n100:
-        all_rows.append((f'family:{FAM}', 'src', 'D100', _n100))
+        all_rows.append((f'family:{FAM}', 'src', 'D106', _n100))
     # 只报数：零引用行可能是「数据只在 excluded_sheets 里」的正常留痕，判级交人工定性。
     d63, b63 = d63_uid_segments()
     out.append(f'\n== D63 三段 uid 映射（0 human / 8 animal / 9 占位）：{b63} 条')
