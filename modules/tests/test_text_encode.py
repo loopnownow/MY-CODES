@@ -155,3 +155,71 @@ def test_encoded_block_levels_keep_original_labels():
     assert rev.get(1.0) == "Hyperechoic"
     assert rev.get(3.0) == "Mixed"
     assert data_io.CLIN_VAR_TYPES.get("echo") == "categorical"
+
+
+def test_missing_literal_is_na_not_a_category():
+    """Literal Missing is NA for detection, encoding and binary (no 3rd class)."""
+    df = pd.DataFrame({
+        "bin": ["Positive", "Negative", "Missing", "Positive", "Missing", "Negative"],
+        "num": [1.0, "Missing", 3.0, 4.0, 5.0, 6.0],
+    })
+    det = {d["column"]: d for d in text_encode.detect_text_columns({"X": df}, limit=5)}
+    assert det["bin"]["levels"] == ["Negative", "Positive"]
+    assert det["bin"]["n_levels"] == 2
+    out, rep = text_encode.apply(df, {"bin": {"Negative": 0.0, "Positive": 1.0}}, "X")
+    assert out["bin"].tolist()[0] == 1.0
+    assert out["bin"].tolist()[1] == 0.0
+    assert np.isnan(out["bin"].tolist()[2])
+    assert "Missing" not in (rep["unmapped"].get("bin") or [])
+    assert "Missing" not in text_encode.detect_text_columns({"X": df}, limit=5)[0]["levels"]
+
+
+def test_impute_normalizes_missing_literal_before_imputation():
+    from modules.utils.u_impute import normalize_missing_literal, z_impute
+
+    df = pd.DataFrame({
+        "Group": ["A"] * 6,
+        "num": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+        "cat": ["a", "Missing", "a", "b", "Missing", "b"],
+    })
+    norm = normalize_missing_literal(df)
+    assert norm["cat"].isna().sum() == 2
+    out = z_impute(
+        df, method="median", include_categorical=True,
+        categorical_cols=["cat"], align_decimals=False, verbose=False,
+    )
+    assert out is not None
+    assert "Missing" not in set(out["cat"].dropna().astype(str))
+    assert out["cat"].isna().sum() == 0
+
+
+def test_analysis_missingness_drop_strictly_over_half_on_train(monkeypatch, tmp_path):
+    monkeypatch.setattr(cfg, "OUTCOME_COLS", ["out"], raising=False)
+    monkeypatch.setattr(cfg, "SPLIT_COL", "Split", raising=False)
+    monkeypatch.setattr(cfg, "SURVIVAL_TIME_COL", "", raising=False)
+    monkeypatch.setattr(cfg, "TD_IPCW_TIME_COL", "", raising=False)
+    monkeypatch.setattr(cfg, "GROUP_SOURCE_COL", "", raising=False)
+    monkeypatch.setattr(cfg, "SUBGROUP_COL", "", raising=False)
+    monkeypatch.setattr(cfg, "CLIN_ID_COL", "Patient_ID", raising=False)
+    monkeypatch.setattr(cfg, "RAD_ID_COL", "Patient_ID", raising=False)
+    monkeypatch.setenv("RAD_PROJECT", str(tmp_path))
+
+    df = pd.DataFrame({
+        "Patient_ID": ["P1", "P2", "P3", "P4"],
+        "Split": ["train", "train", "test", "test"],
+        "Group": ["A", "B", "A", "B"],
+        "half": [1.0, None, 3.0, None],        # train 50% -> keep
+        "over": [None, None, 1.0, 2.0],        # train 100% -> drop
+        "out": [None, None, None, None],       # outcome -> never drop
+    })
+    dropped = data_io._analysis_missingness_drop(
+        {"clin": df}, np.array([0, 1]), "train"
+    )
+    assert "over" in dropped and dropped["over"] == 1.0
+    assert "half" not in dropped
+    assert "Patient_ID" in df.columns and "Split" in df.columns
+    assert "Group" in df.columns and "out" in df.columns
+    assert "over" not in df.columns
+    receipt = tmp_path / "ref" / "qc_missingness_drop.json"
+    assert receipt.is_file()
+    assert "over" in receipt.read_text(encoding="utf-8")

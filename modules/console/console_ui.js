@@ -180,8 +180,6 @@ function applyUrlLock() {
           const parsed = raw ? JSON.parse(raw) : [];
           S.ioLock[key] = Array.isArray(parsed) ? parsed : [];
         } catch (e) { S.ioLock[key] = []; }
-      } else if (key === "LABEL_COL") {
-        S.ioLock[key] = raw == null ? "" : raw;
       } else {
         S.ioLock[key] = raw || "";
       }
@@ -272,10 +270,6 @@ function applyIoDefaults(obj) {
       dst[k] = fb;
     }
   });
-  // 展示姓名列默认跟 ID 列同列（不再在数据预览页单独选）。
-  if (!String(dst.LABEL_COL == null ? "" : dst.LABEL_COL).trim()) {
-    dst.LABEL_COL = String(dst.CLIN_ID_COL || "").trim();
-  }
   if (Array.isArray(dst.EXTERNAL_TESTS)) {
     // 外验的角色（clin_sheet / rad_sheet / qc_sheet / icc_sheet）只认用户在各卡里选的，
     // 不填默认值：空 = 该表不参与，空 rad_id_col = 用全局组学 ID 列。
@@ -294,7 +288,7 @@ function applyIoLock() {
   if (!S.values) return;
   if (S.ioLock) {
     for (const [k, v] of Object.entries(S.ioLock)) {
-      const keepEmpty = k === "LABEL_COL" || k === "RAD_ID_COLS";
+      const keepEmpty = k === "RAD_ID_COLS";
       if (START_PAGE_KEYS.indexOf(k) < 0 && SHEET_KEYS.indexOf(k) < 0
           && ID_KEYS.indexOf(k) < 0 && !keepEmpty) continue;
       if (!keepEmpty) {
@@ -313,7 +307,7 @@ function persistIoLock() {
   START_PAGE_KEYS.forEach(k => { obj[k] = S.values[k]; });
   SHEET_KEYS.forEach(k => { obj[k] = S.values[k]; });
   ID_KEYS.forEach(k => { obj[k] = S.values[k]; });
-  ["LABEL_COL", "RAD_ID_COLS"].forEach(k => {
+  ["RAD_ID_COLS"].forEach(k => {
     if (Object.prototype.hasOwnProperty.call(S.values, k)) obj[k] = S.values[k];
   });
   S.ioLock = obj;
@@ -635,7 +629,7 @@ function clinPool() {
 function implicitSkip() {
   const v = S.values || {};
   const cols = [];
-  for (const k of ["CLIN_ID_COL", "LABEL_COL"]) {
+  for (const k of ["CLIN_ID_COL"]) {
     if (v[k]) cols.push(String(v[k]));
   }
   cols.push("Patient_ID", "Group");
@@ -2046,7 +2040,7 @@ function applyPreviewLists(prev) {
 
 const DATA_PANE_KEYS = new Set([
   "RAD_SHEET", "CLIN_SHEET", "QC_SHEET", "ICC_SHEET",
-  "RAD_ID_COL", "CLIN_ID_COL", "LABEL_COL", "RAD_ID_COLS",
+  "RAD_ID_COL", "CLIN_ID_COL", "RAD_ID_COLS",
   "CLIN_SCORE", "QC_ID_COL", "QC_SCORE", "ICC_ID_COL", "ICC_SCORE",
   "DO_EXCLUDE_SAMPLES", "EXCLUDE_FILE", "EXCLUDE_SHEET",
   "EXCLUDE_COL", "EXCLUDE_ROW", "EXCLUDE_IDS",
@@ -3786,7 +3780,6 @@ function encodeColumns() {
   const skip = new Set([
     String(fieldValue("CLIN_ID_COL") || "").trim(),
     String(fieldValue("RAD_ID_COL") || "").trim(),
-    String(fieldValue("LABEL_COL") || "").trim(),
     "Patient_ID", "Name",
   ].filter(Boolean));
   const ordered = [];
@@ -5835,6 +5828,9 @@ function previewBlockHtml(p, heading, extraRows) {
   html += `<div class="kv">
     <b>文件</b><span class="mono">${esc(p.data || p.file || "")}</span>
     <b>sheets</b><span>${(p.sheets||[]).map(esc).join(" · ") || "（无）"}</span>`;
+  if ((p.non_stat_sheets || []).length) {
+    html += `<b>非统计表</b><span>${p.non_stat_sheets.map(esc).join(" · ")}（不参与分析）</span>`;
+  }
   if (p.sheet_rule) html += `<b>规则</b><span class="err">${esc(p.sheet_rule)}</span>`;
   const tab = typeof outcomeTab === "function" ? outcomeTab() : "";
   if (tab && p.outcome_dist && p.outcome_dist[tab]) {
@@ -5980,10 +5976,6 @@ function applyUrlSheetsToValues() {
         const parsed = raw ? JSON.parse(raw) : [];
         if (Array.isArray(parsed)) S.values[key] = parsed;
       } catch (e) {}
-      continue;
-    }
-    if (key === "LABEL_COL") {
-      S.values[key] = raw == null ? "" : raw;
       continue;
     }
     if (raw == null || raw === "") continue;

@@ -34,6 +34,7 @@ import pandas as pd
 from openpyxl import load_workbook
 
 import tidy_yt_rdl as PATHS  # noqa: E402
+from tidy_io import canonical_sex  # noqa: E402
 
 FU_COLS = ["无复发生存时间(月)", "复发状态",
            "复发_6月", "复发_6月_含转移",
@@ -52,8 +53,8 @@ def load_fu() -> pd.DataFrame:
 
 
 def yt_sex(v) -> str:
-    s = str(v).strip()
-    return "Male" if s == "男" else ("Female" if s == "女" else "")
+    """Legacy M/F/U (or 男/女) -> canonical Male/Female/Missing."""
+    return canonical_sex(v)
 
 
 def confidence(row, yt_pid2age: dict) -> tuple[str, str]:
@@ -313,7 +314,12 @@ def run_audit() -> int:
     ap.add_argument("--xlsx", default=str(PATHS.YT_XLSX))
     args = ap.parse_args()
 
-    sheets = pd.read_excel(Path(args.xlsx), sheet_name=None)
+    xl = pd.ExcelFile(Path(args.xlsx))
+    have = {str(s) for s in xl.sheet_names}
+    required = {"cln", "rad", "qc", "icc"}
+    allowed_extra = {"meta", "phi", "changelog"}  # non-stat sheets (standard v1)
+    # Never read phi: only the statistical sheets are parsed for the audit.
+    sheets = {name: xl.parse(name) for name in ("cln", "rad", "qc", "icc") if name in have}
     cln = sheets["cln"]
     fu = pd.read_excel(PATHS.FU_XLSX, sheet_name="01_候选患者_合并")
     cand = pd.read_excel(PATHS.CAND_XLSX, sheet_name="01_候选患者_合并")
@@ -321,7 +327,16 @@ def run_audit() -> int:
         d["_ini"] = d["拼音首字母"].astype(str).str.strip()
 
     print("### 1. 结构")
-    chk("4 张表齐全", set(sheets) == {"cln", "rad", "qc", "icc"}, str(sorted(sheets)))
+    chk(
+        "4 张统计表齐全",
+        required <= have,
+        f"缺 {sorted(required - have)}",
+    )
+    chk(
+        "无未知工作表（只允许 meta/phi/changelog 为非统计表）",
+        not (have - required - allowed_extra),
+        str(sorted(have - required - allowed_extra)),
+    )
     chk("随访 10 列齐全", all(c in cln.columns for c in FU_COLS))
     chk(f"「{MRN_COL}」在最后一列", list(cln.columns)[-1] == MRN_COL,
         f"末列={list(cln.columns)[-1]}")

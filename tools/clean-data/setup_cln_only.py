@@ -47,11 +47,16 @@ from modules.config.ini_io import write_ini  # noqa: E402
 
 def fill_ids() -> int:
     df = pd.read_excel(XLSX, sheet_name="cln")
-    col = "Pateint_ID"
+    col = "Patient_ID"
+    legacy = "Pateint_ID"
     if col not in df.columns:
-        raise SystemExit(f"missing {col}")
+        if legacy in df.columns:
+            print(f"⚠ {legacy} is retired; renaming to {col}")
+            df = df.rename(columns={legacy: col})
+        else:
+            raise SystemExit(f"missing {col}")
     n_null = int(df[col].isna().sum())
-    if n_null == 0 and df[col].nunique(dropna=True) == len(df):
+    if n_null == 0 and df[col].nunique(dropna=True) == len(df) and legacy not in df.columns:
         print(f"IDs already unique n={len(df)}")
         return 0
     df[col] = [f"UGIB_{i:03d}" for i in range(1, len(df) + 1)]
@@ -72,9 +77,8 @@ def write_settings() -> None:
         "CLIN_SHEET": "cln",
         "QC_SHEET": "",
         "ICC_SHEET": "",
-        "RAD_ID_COL": "Pateint_ID",
-        "CLIN_ID_COL": "Pateint_ID",
-        "LABEL_COL": "Pateint_ID",
+        "RAD_ID_COL": "Patient_ID",
+        "CLIN_ID_COL": "Patient_ID",
         "CLIN_PATH": "",
         "RAD_PATH": "",
         "OUT_DIR": "",
@@ -93,7 +97,7 @@ def write_settings() -> None:
             }
         },
         "PAIRWISE_OVERRIDES": {},
-        "SKIP_CLIN_FEATURES": ["Pateint_ID", "Group"],
+        "SKIP_CLIN_FEATURES": ["Patient_ID", "Group"],
         "SUBPROJECT_BY_OUTCOME": {},
         "GROUP_COL_KEYWORD": "Group",
         "POSITIVE_GROUP_LABEL": "UGIB",
@@ -125,7 +129,7 @@ def write_settings() -> None:
         "FORCE_INTER_FEATURES": [],
         "FORCE_MODEL_FEATURES": [],
         "READER_COLS": [],
-        "RAD_ID_COLS": ["Pateint_ID"],
+        "RAD_ID_COLS": ["Patient_ID"],
         "DO_PLOT": False,
         "DO_FALSE_CLASS": True,
         "ENABLE_CORR_FILTER": True,

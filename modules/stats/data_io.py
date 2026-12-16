@@ -4,7 +4,7 @@ data_io.py — 数据加载与分层拆分
 功能：
     从 Excel 读取影像组学 (rad) 和临床 (clin) 工作表，统一 Group
     编码为 0/1，并按 TRAIN_RATIO 分层随机拆分训练/测试集。
-    SPLIT_COL 非空时改用表内已有 training/test 划分，不再随机拆。
+    SPLIT_COL 非空时改用表内已有 train/test 划分（旧 training/validation 仍读），不再随机拆。
     支持同一文件多 sheet 外部验证集加载。
 ═══════════════════════════════════════════════════════════════════
 """
@@ -13,6 +13,7 @@ from __future__ import annotations
 import os
 import re
 import time
+import warnings
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Optional, List
@@ -518,7 +519,7 @@ def _indices_from_split_col(clin: pd.DataFrame, keys: list, n_total: int):
     if bad:
         raise ValueError(
             f"SPLIT_COL={col!r} 无法识别: {bad[:12]}  "
-            f"（训练=training/train，验证=test/validation）"
+            f"（规范取值 train / test；旧 training / validation 仍读）"
         )
     key_roles: dict = {}
     for i, k in enumerate(keys):
@@ -529,7 +530,7 @@ def _indices_from_split_col(clin: pd.DataFrame, keys: list, n_total: int):
     train_idx = np.array([i for i, r in enumerate(roles) if r == "train"], dtype=int)
     test_idx = np.array([i for i, r in enumerate(roles) if r == "test"], dtype=int)
     if len(train_idx) == 0:
-        raise ValueError(f"SPLIT_COL={col!r} 没有 training 行")
+        raise ValueError(f"SPLIT_COL={col!r} 没有 train 行")
     if len(test_idx) == 0:
         print(f"  ⚠ SPLIT_COL={col!r}: 没有 test 行，主表全部作为 TRAIN")
     print(
@@ -558,9 +559,8 @@ def _id_match_keys(raw) -> set:
     return {k for k in keys if k}
 
 
-_LABEL_DISPLAY_CANDS = (
-    "patient_name", "PatientName", "Chinese name", "Chinese_name",
-    "ChineseName", "姓名",
+_LABEL_ID_CANDS = (
+    "Patient_ID", "patient_id", "PatientID", "PatientId", "ID", "id", "label",
 )
 
 
@@ -573,11 +573,19 @@ def resolve_label_col(
     clin_id_col: Optional[str] = None,
     configured: Optional[str] = None,
 ) -> str:
+    """解析标签/展示列。
+
+    LABEL_COL 已退役（standard v1）：配置的 ID 列就是标签列，不再按姓名列
+    猜测，也不再把「无 CLIN_ID_COL」回退到 LABEL_COL。旧调用若仍传
+    ``configured``，读入并忽略，同时发出 DeprecationWarning。
     """
-    解析展示用 LABEL_COL。
-    CLIN_ID_COL 与 LABEL_COL 职责不同：前者对组学 ID，后者是姓名/标签。
-    配置写成同一列、但表里另有姓名列时，改用姓名列。
-    """
+    if configured is not None and str(configured).strip():
+        warnings.warn(
+            "LABEL_COL is retired and ignored: the configured ID column "
+            "(CLIN_ID_COL) is the label column.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
     if columns is None:
         cols = []
     else:
@@ -587,44 +595,155 @@ def resolve_label_col(
         clin_id_col if clin_id_col is not None
         else _cfg_col("CLIN_ID_COL", "PatientID")
     ).strip()
-    cur = str(
-        configured if configured is not None
-        else _cfg_col("LABEL_COL", "")
-    ).strip()
-    if cur and cur in colset and cur != cid:
-        return cur
-    for c in _LABEL_DISPLAY_CANDS:
-        if c in colset and c != cid:
-            return c
-    if cid.lower() in {
-        "patientid", "patient_id", "id", "record_id", "file_id", "label",
-    }:
-        for c in ("Name", "name"):
-            if c in colset and c != cid:
-                return c
-    if cur and cur in colset:
-        return cur
     if cid and cid in colset:
         return cid
-    for c in ("Name", "name", "label"):
+    for c in _LABEL_ID_CANDS:
         if c in colset:
             return c
-    return cur
+    return cid
 
 
 def _pick_label_series(
     df: pd.DataFrame,
     rad: Optional[pd.DataFrame] = None,
 ) -> Optional[pd.Series]:
-    """取展示姓名列；与 CLIN_ID_COL 可以同列，也可以不同。"""
+    """取标签/展示列 = ID 列（LABEL_COL 已退役）。"""
     col = resolve_label_col(df.columns)
     if col and col in df.columns:
         return df[col]
-    if "Name" in df.columns:
-        return df["Name"]
-    if rad is not None and "Name" in rad.columns:
-        return rad["Name"]
+    if rad is not None:
+        rcol = resolve_label_col(rad.columns)
+        if rcol and rcol in rad.columns:
+            return rad[rcol]
     return None
+
+
+MISSING_LITERAL = "Missing"
+_MISSING_DROP_RATE = 0.5
+
+
+def _is_missing_literal(v) -> bool:
+    """Literal 'Missing' is a missing marker, never a category (standard v1)."""
+    return isinstance(v, str) and v.strip().lower() == MISSING_LITERAL.lower()
+
+
+def _normalize_missing_literals(df: Optional[pd.DataFrame]) -> Optional[pd.DataFrame]:
+    """Replace literal 'Missing' cells with NA before encoding/missingness."""
+    if df is None or getattr(df, "empty", True):
+        return df
+    out = df.copy()
+    for c in out.columns:
+        s = out[c]
+        if pd.api.types.is_numeric_dtype(s) or pd.api.types.is_bool_dtype(s):
+            continue
+        mask = s.map(_is_missing_literal)
+        if bool(mask.any()):
+            out[c] = s.mask(mask, np.nan)
+    return out
+
+
+def _missing_drop_protected_cols() -> set[str]:
+    """Columns the >50% missingness drop must never remove."""
+    protected = {
+        "Patient_ID", "patient_id", "PatientID", "PatientId",
+        "Name", "name", "ID", "id",
+        "Group", "group", "Split", "split",
+        "Time_to_Event", "time_to_event",
+        "SURVIVAL_TIME", "ipcw_time",
+        "_prekeep_id", "_impute_pool",
+    }
+    for key in (
+        "CLIN_ID_COL", "RAD_ID_COL", "SPLIT_COL", "SURVIVAL_TIME_COL",
+        "TD_IPCW_TIME_COL", "GROUP_SOURCE_COL", "SUBGROUP_COL",
+    ):
+        v = str(getattr(cfg, key, "") or "").strip()
+        if v:
+            protected.add(v)
+    for key in ("OUTCOME_COLS", "RAD_ID_COLS"):
+        raw = getattr(cfg, key, None) or []
+        if isinstance(raw, (list, tuple)):
+            protected.update(str(x).strip() for x in raw if str(x).strip())
+    return protected
+
+
+def _is_time_column(name: str) -> bool:
+    low = str(name).strip().lower()
+    return (
+        low in {"time", "time_to_event", "survival_time", "ipcw_time"}
+        or low.startswith("time_")
+        or low.endswith("_time")
+        or "time_to_event" in low
+    )
+
+
+def _analysis_missingness_drop(
+    frames: Dict[str, Optional[pd.DataFrame]],
+    basis_idx: np.ndarray,
+    basis_label: str,
+) -> Dict[str, float]:
+    """Drop analysis-entry columns with strictly >50% missing.
+
+    ``frames`` maps a frame label to the analysis frame. The same columns are
+    removed in every frame where they appear. Protected roles (ID, Split,
+    Group, outcomes, time) are never dropped. Returns {column: missing_rate}
+    on the train basis; the record is also logged to ref/qc_missingness_drop.json.
+    """
+    protected = _missing_drop_protected_cols()
+    idx = np.asarray(basis_idx, dtype=int)
+    dropped: dict[str, float] = {}
+    for label, df in frames.items():
+        if df is None or df.empty:
+            continue
+        if len(idx) and idx.max() >= len(df):
+            basis = df
+            used_label = "whole cohort (basis out of range)"
+        else:
+            basis = df.iloc[idx] if len(idx) else df
+            used_label = basis_label
+        rates = basis.isna().mean(numeric_only=False)
+        kill: list[str] = []
+        for col in df.columns:
+            name = str(col)
+            if name in protected or _is_time_column(name):
+                continue
+            rate = float(rates.get(col, 0.0))
+            if rate > _MISSING_DROP_RATE:
+                kill.append(col)
+                dropped.setdefault(name, rate)
+        if kill:
+            df.drop(columns=kill, inplace=True)
+            print(
+                f"  ⚠ >50% missing drop [{label}] ({used_label}): "
+                + ", ".join(f"{c}={rates.get(c, 0.0):.1%}" for c in kill)
+            )
+    if dropped:
+        _write_missingness_drop_receipt(dropped, basis_label)
+    return dropped
+
+
+def _write_missingness_drop_receipt(dropped: Dict[str, float], basis_label: str) -> None:
+    """Write the drop receipt next to ref/qc_summary.json (never silent)."""
+    try:
+        import json
+        from modules.config.ini_io import project_ref_dir
+
+        target = project_ref_dir() / "qc_missingness_drop.json"
+        record = {
+            "rule": "drop columns with strictly >50% missing at analysis entry",
+            "missing_basis": basis_label,
+            "threshold": _MISSING_DROP_RATE,
+            "dropped": [
+                {"column": k, "missing_rate": round(float(v), 4)}
+                for k, v in sorted(dropped.items())
+            ],
+            "written_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        }
+        target.write_text(
+            json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        print(f"  ◆ >50% missing drop receipt: {target}")
+    except Exception as exc:  # receipt failure must be visible, not silent
+        print(f"  ⚠ could not write >50% missing drop receipt: {exc}")
 
 
 def _row_excluded_mask(
@@ -790,8 +909,7 @@ def build_cox_clin_frame(
 def _skip_nonfeature_cols(df: pd.DataFrame) -> List[str]:
     """SKIP 列表 + 临床 ID + 展示姓名，避免进模型。"""
     skip = [str(c) for c in (getattr(cfg, "SKIP_CLIN_FEATURES", None) or [])]
-    # Name / PatientName are skipped as name columns, not because
-    # LABEL_COL used to default to Name.
+    # The label column is the configured ID column (LABEL_COL retired).
     extra = [
         _cfg_col("CLIN_ID_COL", "PatientID"),
         resolve_label_col(df.columns),
@@ -1343,10 +1461,10 @@ def _pick_id_series(df: pd.DataFrame, preferred: Optional[str] = None) -> Option
     if preferred:
         candidates.append(preferred)
     candidates.extend([
-        "Name", "PatientID", "patient_id", "Patient_ID", "label", "ID", "id",
-        getattr(cfg, "RAD_ID_COL", "patient_id"),
         getattr(cfg, "CLIN_ID_COL", "PatientID"),
-        getattr(cfg, "LABEL_COL", "PatientID"),
+        getattr(cfg, "RAD_ID_COL", "patient_id"),
+        "Patient_ID", "patient_id", "PatientID", "PatientId", "label", "ID", "id",
+        "Name",
     ])
     seen = set()
     for c in candidates:
@@ -1675,6 +1793,7 @@ def _merge_block_frames(blocks: Dict[str, pd.DataFrame]) -> pd.DataFrame:
 
 def _prepare_rad_frame(rad_raw: pd.DataFrame, id_col: str = "") -> pd.DataFrame:
     """统一组学表 ID 列为 Name，去掉 Group，并丢掉选中标记命中的特征。"""
+    rad_raw = _normalize_missing_literals(rad_raw)
     rad = rad_raw.copy()
     if "Name" not in rad.columns:
         preferred = str(id_col or getattr(cfg, "RAD_ID_COL", "") or "").strip()
@@ -2268,6 +2387,8 @@ def _prepare_clin_frame(clin_raw: pd.DataFrame) -> pd.DataFrame:
 
 def _align_and_prepare(rad_raw: pd.DataFrame, clin_raw: pd.DataFrame):
     """以 rad 表 ID 为准对齐 clin，并统一 Name/Group 列名。"""
+    rad_raw = _normalize_missing_literals(rad_raw)
+    clin_raw = _normalize_missing_literals(clin_raw)
     rad = _prepare_rad_frame(rad_raw)
     clin_id_col = getattr(cfg, "CLIN_ID_COL", "PatientID")
     if clin_id_col not in clin_raw.columns:
@@ -2296,8 +2417,21 @@ def _align_and_prepare(rad_raw: pd.DataFrame, clin_raw: pd.DataFrame):
 _RAW_TABLE_CACHE: Dict[str, tuple] = {}
 
 
+_PHI_SHEET_V1 = "phi"
+
+
+def _reject_phi_sheet(sheet: object) -> None:
+    """Standard v1: phi is a fixed non-statistical sensitive sheet; never read it."""
+    if isinstance(sheet, str) and sheet.strip().lower() == _PHI_SHEET_V1:
+        raise ValueError(
+            "sheet 'phi' is the fixed non-statistical sensitive sheet "
+            "(standard v1) and must never be read as an analysis sheet"
+        )
+
+
 def _read_xlsx(path, sheet):
     """Radiomics sheets: zip reader. pandas if the sheet is not an xlsx name."""
+    _reject_phi_sheet(sheet)
     if str(path).lower().endswith(".csv"):
         return pd.read_csv(path)
     if not isinstance(sheet, str) or not str(path).lower().endswith((".xlsx", ".xlsm")):
@@ -2339,6 +2473,7 @@ def _load_raw_tables(file: Optional[str] = None):
             if str(clin_path).lower().endswith(".csv"):
                 clin_raw = pd.read_csv(clin_path)
             else:
+                _reject_phi_sheet(clin_sheet)
                 clin_raw = pd.read_excel(clin_path, sheet_name=clin_sheet)
             _RAW_TABLE_CACHE[cache_key] = (rad_raw, clin_raw)
         rad_raw, clin_raw = apply_sample_exclusion(
@@ -2402,6 +2537,7 @@ def _load_raw_tables(file: Optional[str] = None):
         if not clin_sheet:
             clin_raw = _synth_clin_from_rad(rad_raw)
         else:
+            _reject_phi_sheet(clin_sheet)
             clin_raw = pd.read_excel(xfile, sheet_name=clin_sheet)
         _RAW_TABLE_CACHE[cache_key] = (blocks_raw, clin_raw)
         print(f"  raw tables loaded & cached in {time.perf_counter() - t0:.1f}s")
@@ -2527,6 +2663,7 @@ def _load_external_layer_body(file: str, clin_sheet: str, rad_sheet: str,
         rad_raw = _read_xlsx(file, rad_sheet)
         if rad_sheet:
             blocks_raw[rad_sheet] = rad_raw
+    _reject_phi_sheet(clin_sheet)
     clin_raw = pd.read_excel(file, sheet_name=clin_sheet)
     rad_raw, clin_raw = apply_sample_exclusion(
         rad_raw, clin_raw, data_file=file, stage=f"external:{name}"
@@ -2968,11 +3105,6 @@ def load_data(file: Optional[str] = None, ratio: Optional[float] = None,
 
     lab_s = _pick_label_series(clin_raw, rad)
     sample_labels = lab_s.astype(str).tolist() if lab_s is not None else None
-    resolved_lab = resolve_label_col(clin_raw.columns)
-    cfg_lab = _cfg_col("LABEL_COL")
-    if resolved_lab and resolved_lab != cfg_lab:
-        print(f"  LABEL_COL {cfg_lab!r} → {resolved_lab!r}（展示姓名 ≠ 临床 ID）")
-
     skip_hit = _skip_nonfeature_cols(clin_raw)
     # Keep full clinical columns (incl. SKIP_CLIN_FEATURES) before collapse for Cox
     cox_source = clin_raw.drop(columns=["_prekeep_id"], errors="ignore").copy()
@@ -3011,6 +3143,32 @@ def load_data(file: Optional[str] = None, ratio: Optional[float] = None,
     n1 = int((group_num == 1).sum())
     print(f"  总 N = {n_total}  ({lbl1}={n1}, {lbl0}={n0})  [y=1 为阳性]")
 
+    # Analysis-entry layer: drop columns with strictly >50% missing. Missingness
+    # is measured on train when a Split column exists, else on the whole cohort.
+    # Source/library layers keep the columns; only this analysis matrix drops.
+    split_col_now = _cfg_col("SPLIT_COL")
+    if split_col_now and split_col_now in clin_raw.columns:
+        basis_idx = np.where(
+            clin_raw[split_col_now].map(_split_role).to_numpy() == "train"
+        )[0]
+        basis_label = "train"
+        if len(basis_idx) == 0:
+            basis_idx = np.arange(n_total)
+            basis_label = "whole cohort (Split has no train rows)"
+    else:
+        basis_idx = np.arange(n_total)
+        basis_label = "whole analysis cohort"
+    _analysis_missingness_drop(
+        {
+            "clin": clin,
+            "clin_raw": clin_raw,
+            "rad": rad,
+            **{f"block:{k}": v for k, v in blocks_all.items()},
+        },
+        basis_idx,
+        basis_label,
+    )
+
     all_data = DataLayer(
         rad=rad.reset_index(drop=True),
         clin=clin.reset_index(drop=True),
@@ -3037,7 +3195,7 @@ def load_data(file: Optional[str] = None, ratio: Optional[float] = None,
             keys = [_patient_key_for_exclude(x) for x in clin_raw[idc].astype(str).tolist()]
         elif sample_labels is not None and len(sample_labels) == n_total:
             keys = [_patient_key_for_exclude(x) for x in sample_labels]
-            print("  ⚠ Patient-level split: no CLIN_ID_COL, using LABEL_COL")
+            print("  ⚠ Patient-level split: no CLIN_ID_COL in clin; using sample labels")
         else:
             keys = [str(i) for i in range(n_total)]
             print("  ⚠ No sample labels for patient-level split; falling back to nodule-level keys")

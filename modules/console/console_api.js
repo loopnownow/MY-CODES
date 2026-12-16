@@ -93,7 +93,6 @@ async function loadAll() {
     ICC_SHEET: "icc_sheet",
     RAD_ID_COL: "rad_id",
     CLIN_ID_COL: "clin_id",
-    LABEL_COL: "label_col",
     RAD_ID_COLS: "rad_id_cols",
   };
   for (const [key, qn] of Object.entries(fromVal)) {
@@ -101,12 +100,6 @@ async function loadAll() {
       const cur = S.values && S.values[key];
       if (Array.isArray(cur)) q.set(qn, JSON.stringify(cur));
       else if (qs.has(qn)) q.set(qn, qs.get(qn) || "[]");
-      continue;
-    }
-    if (key === "LABEL_COL") {
-      if (S.values && Object.prototype.hasOwnProperty.call(S.values, key)) {
-        q.set(qn, String(S.values[key] == null ? "" : S.values[key]));
-      } else if (qs.has(qn)) q.set(qn, qs.get(qn) || "");
       continue;
     }
     const v = (S.values && S.values[key] != null) ? String(S.values[key]).trim() : "";
@@ -385,4 +378,3 @@ async function savePort() {
   setPortTip(j.note || ("已记住端口 " + n + "。下次启动用此端口；当前进程仍在 " + (j.current || location.port) + "。"));
   $("runHint").textContent = "下次启动用端口 " + n + "（当前进程仍在 " + (j.current || location.port) + "）";
 }
-

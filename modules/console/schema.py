@@ -16,7 +16,7 @@ SECTION_DEFS: list[tuple[str, str, list[str]]] = [
         "INPUT", "MODULES_DIR", "PROFILE", "RAD_SHEET", "CLIN_SHEET", "QC_SHEET", "ICC_SHEET",
         "RAD_ID_COL", "CLIN_ID_COL", "CLIN_PATH",
         "CLIN_SCORE", "QC_ID_COL", "QC_SCORE", "ICC_ID_COL", "ICC_SCORE",
-        "RAD_PATH", "LABEL_COL", "OUT_DIR",
+        "RAD_PATH", "OUT_DIR",
         "OUTCOME_OUT_SUBDIR",
         "EXTERNAL_FILE", "EXTERNAL_CLIN_SHEET", "EXTERNAL_RAD_SHEET",
         "OUTCOME_COLS", "OUTCOME_OVERRIDES", "PAIRWISE_OVERRIDES",
@@ -174,7 +174,6 @@ LABELS = {
     "ICC_SCORE": "ICC 分数名",
     "CLIN_PATH": "临床另文件（可空）",
     "RAD_PATH": "组学另文件（可空）",
-    "LABEL_COL": "展示姓名列",
     "OUT_DIR": "输出目录",
     "OUTCOME_OUT_SUBDIR": "按结局分子目录",
     "OUTCOME_COLS": "结局列（多选）",
@@ -394,7 +393,6 @@ HINTS: dict[str, str] = {
     "CLIN_ID_COL": "临床表里的受试者 ID，用来和组学表对齐、排除样本、按人划分训练/验证。不是姓名。",
     "CLIN_PATH": "临床数据另存为一个 xlsx 时填写。空=与 INPUT 同一文件。",
     "RAD_PATH": "组学数据另存为一个 xlsx 时填写。空=与 INPUT 同一文件。",
-    "LABEL_COL": "错分表/图上显示的姓名。与临床 ID 不是同一列：例如 Name=拼音 ID，patient_name=中文姓名。没有单独姓名列时可以和 ID 同列。",
     "OUT_DIR": "本次结局输出目录，相对工程根，落在 <endpoint>/（现行分析数字；MY-RULES workspace-layout）。勿指向 ref/（pipeline/tables/figures/results）或 0result/。空=由结局名 / SUBPROJECT_BY_OUTCOME 推导。两两比较再套 <阳性>_vs_<阴性>/。",
     "OUTCOME_OUT_SUBDIR": "已从控制台撤下。始终按结局分子目录。",
     "SUBPROJECT_BY_OUTCOME": "左=结局列，右=终点夹名（相对工程根第一段，如 ASL / Group；勿写成 ref/...）。空=用结局名。多结局可归同一终点夹。同一终点的多个时间点不要写成多个结局，放到时间依赖性 ROC 的状态列。",
@@ -428,12 +426,12 @@ HINTS: dict[str, str] = {
     "FORCE_MODEL_FEATURES": "手动指定 Clinical / Combined / 列线图临床列 / ROC 单临床曲线。空=默认用多因素 Logistic p < ROC_MV_P_THRESHOLD 的特征。有手选则用手选。有组学时图 A = 这些列 + RadScore。此处的 RadScore 令牌表示纳入组学评分（不把 LASSO/Logistic 成分特征当作临床协变量；成分展开见相关/偏相关/ANCOVA/MLR/热图）。",
     "FORCE_REMOVE_FEATURES": "子结局/对子页选择。进 Table 1，但不进单因素 Logistic 表与 nomogram（阅片、泄漏、术中）。已跳过的列不会出现。",
     "READER_COLS": "阅片列。只作对照 ROC/NRI/DCA，不进 nomogram。",
-    "SKIP_CLIN_FEATURES": "先选。ID、结局/标记列。不进 Table 1，也不进 nomogram。等级高于强制剔除。姓名只在 LABEL_COL 指向时锁定，不默认跳过 Name。多结局可按页签覆盖。",
+    "SKIP_CLIN_FEATURES": "先选。ID、结局/标记列。不进 Table 1，也不进 nomogram。等级高于强制剔除。标签列 = 配置的 ID 列。多结局可按页签覆盖。",
     "RAD_ID_COLS": "组学表里不是特征的列（ID、Group 等），不会进组学筛选。",
     "FORCE_CLIN_FOR_ROC": "加到 ROC 的对照列，不进临床筛选、不进列线图。阅片或可疑指标放这里。DCA 另在下面勾曲线。",
     "SEED": "划分训练集与 LASSO 的随机种子。填了分组列则不再用于划分，仍用于 LASSO。",
     "TRAIN_RATIO": "内部训练比例，其余为验证。填了分组列则忽略此项。有外验时是否仍拆看开关。",
-    "SPLIT_COL": "表里已经分好训练/验证时选这一列。取值 training/train 或 test/validation。空=按训练比例随机拆。",
+    "SPLIT_COL": "表里已经分好训练/验证时选这一列。取值 train / test（旧 training / validation 仍读）。空=按训练比例随机拆。",
     "DO_PLOT": "旧总开关。已拆成写出 TIFF / 写出 PDF。",
     "DO_PLOT_TIFF": "开=另存 TIFF 投稿格式。默认关。结果 HTML 仍用 PNG。",
     "DO_PLOT_PDF": "开=另存 PDF 投稿格式。默认关。结果 HTML 仍用 PNG。",
@@ -649,11 +647,6 @@ _ADDSELECT_LABEL = {
     "FORCE_INTER_FEATURES": "+ 选择强制交互列",
     "FORCE_MODEL_FEATURES": "+ 选择临床/列线图变量",
 }
-
-_LABEL_DISPLAY_CANDS = (
-    "patient_name", "PatientName", "Chinese name", "Chinese_name",
-    "ChineseName", "姓名",
-)
 
 _PREVIEW_HEAD_MAX_COLS = 400
 

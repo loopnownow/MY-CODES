@@ -55,7 +55,6 @@ const START_PAGE_QS = {
   ICC_SHEET: "icc_sheet",
   RAD_ID_COL: "rad_id",
   CLIN_ID_COL: "clin_id",
-  LABEL_COL: "label_col",
   RAD_ID_COLS: "rad_id_cols",
   EXTERNAL_FILE: "ext_file",
   EXTERNAL_CLIN_SHEET: "ext_clin",
@@ -127,7 +126,6 @@ const HIDDEN_FORM_KEYS = new Set([
   "QC_SCORE",
   "ICC_ID_COL",
   "ICC_SCORE",
-  "LABEL_COL",
   "RAD_ID_COLS",
   "DRY_RUN",
   "MEDIATION_BOOTSTRAP",
@@ -397,4 +395,3 @@ const PAIR_OVERRIDE_KEYS = new Set(Array.from(OUTCOME_OVERRIDE_KEYS).filter(k =>
   && k !== "GROUP_FROM_ID" && k !== "GROUP_FROM_ID_SEP" && k !== "POSITIVE_GROUP_LABEL"
   && k !== "GROUP_LEVEL_DISPLAY" && k !== "SUBGROUP_COL" && k !== "SUBGROUP_VAL_MODE"
 ));
-

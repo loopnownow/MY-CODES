@@ -12,6 +12,7 @@ import numpy as np
 import pandas as pd
 from openpyxl import load_workbook
 from tidy_paths import DEL_ROOT  # 临时区与 tidy_* 同一处（{DEL} = <lab_root>\.Del）
+from tidy_io import canonical_sex
 from pypinyin import lazy_pinyin
 import re
 
@@ -33,6 +34,24 @@ TYPE_MAP = {
     2: "Part-solid",
 }
 BIN01 = {0: "Negative", 1: "Positive"}
+
+
+def _sex_value(v):
+    """Source sex (0/1, 1/2, M/F/U, 男/女) -> Male/Female/Missing."""
+    if pd.isna(v):
+        return np.nan
+    text = str(v).strip()
+    try:
+        num = float(text)
+    except ValueError:
+        return canonical_sex(text)
+    if num == 0:
+        return "Female"
+    if num == 1:
+        return "Male"
+    if num == 2:
+        return "Female"
+    return canonical_sex(text)
 
 
 def can_use(n: int, rate: float | None) -> bool:
@@ -202,11 +221,10 @@ def main():
         return s
 
     growth_map = {0: "Negative", 1: "Positive"}
-    sex_map = {0: "Female", 1: "Male"}
 
     checks = [
         ("2nd/Sheet1", "Growth", series_2nd("生长分组", lambda x: growth_map.get(int(x), np.nan) if pd.notna(x) else np.nan)),
-        ("2nd/Sheet1", "Gender", series_2nd("sex", lambda x: sex_map.get(int(x), np.nan) if pd.notna(x) else np.nan)),
+        ("2nd/Sheet1", "Gender", series_2nd("sex", _sex_value)),
         ("2nd/Sheet1", "Age", series_2nd("年龄")),
         ("2nd/Sheet1", "Max_diameter", series_2nd("初始最大径")),
         ("2nd/Sheet1", "Lobulation", sec_lob),

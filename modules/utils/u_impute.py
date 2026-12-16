@@ -56,11 +56,34 @@ _METHOD_ALIASES = {
     "mean": "mean",
 }
 _OUTCOME_LIKE = {"group", "label", "y", "outcome", "event"}
+MISSING_LITERAL = "Missing"
 
 # Distinguishes "caller named a column" from "caller did not pass group_col".
 # Without this, the default `"Group"` looks exactly like an explicit request, and a
 # bare `z_impute(df)` would stratify on an outcome column the caller never chose.
 _GROUP_UNSET = object()
+
+
+def _is_missing_literal(v: object) -> bool:
+    """Literal 'Missing' (standard v1 categorical NA) is not a category."""
+    return isinstance(v, str) and v.strip().lower() == MISSING_LITERAL.lower()
+
+
+def normalize_missing_literal(df: pd.DataFrame) -> pd.DataFrame:
+    """Replace literal 'Missing' cells with NA before imputation/missingness.
+
+    Numeric columns are left untouched (numeric missing stays blank/NaN).
+    The literal is a missing marker, never a category to impute or encode.
+    """
+    out = df.copy()
+    for c in out.columns:
+        s = out[c]
+        if pd.api.types.is_numeric_dtype(s) or pd.api.types.is_bool_dtype(s):
+            continue
+        mask = s.map(_is_missing_literal)
+        if bool(mask.any()):
+            out[c] = s.mask(mask, np.nan)
+    return out
 
 
 def _resolve_stratify_col(
@@ -346,6 +369,7 @@ def z_impute(data: Union[str, pd.DataFrame], sheet: Optional[str] = None,
     else:
         raise TypeError("'data' must be a DataFrame or a file path.")
 
+    df = normalize_missing_literal(df)
     stratify_col = _resolve_stratify_col(df.columns, group_col, outcome_cols)
     dummy_pool = stratify_col is None
     if dummy_pool:

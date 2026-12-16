@@ -1,7 +1,7 @@
 -- schema.sql — 由 schema-v1.md 反编译生成，不要手改。
 -- 生成器：tools/db-library/db5t/mkschema.py
 -- source: schema-v1.md
--- source_sha256: fc88741f39a15683005b0501eb8a7399a451a3532ee8baaa80013f64802ecf17
+-- source_sha256: aa4f12581e1dc81d34ab6d63c3b3e080a52aa2798337c4e430570bc2df6aa629
 -- 用法：newdb.py 按 @section 标记切分，家族库段落已剔除 dict 表（契 3）。
 -- @section family
 PRAGMA journal_mode=WAL;
@@ -18,7 +18,7 @@ CREATE TABLE id(
                                         -- 姓名在 name、号码在 id_number / *_no 列，不许只靠本列承载。
   name       TEXT,                      -- 允许 NULL；中文姓名或已脱敏形态
   name_pinyin TEXT,                     -- 大写、单空格分隔；「序号-姓名」串的序号进 patient_id
-  sex        TEXT,                      -- M/F/U
+  sex        TEXT,                      -- canonical Male/Female/Missing (legacy M/F/U kept; mapping in meta)
   birth_date TEXT,                      -- ISO 或 YYYY-MM；与年龄互校
   id_card    TEXT,                      -- 脱敏：前 3 + 11* + 后 4，不存明文
   phone      TEXT,                      -- 脱敏：前 3 + **** + 后 4

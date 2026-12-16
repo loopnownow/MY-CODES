@@ -60,6 +60,7 @@ from modules.utils.u_impute import (
     _resolve_stratify_col,
     _decode_categoricals,
     _encode_categoricals,
+    normalize_missing_literal,
 )
 
 # ═════════════════════════════════════════════════════════════════
@@ -172,6 +173,7 @@ def z_impute_mi(
     else:
         raise TypeError("'data' must be a DataFrame or a file path.")
 
+    df = normalize_missing_literal(df)
     stratify_col = _resolve_stratify_col(df.columns, group_col, outcome_cols)
     if stratify_col is None:
         df["_impute_pool"] = 0

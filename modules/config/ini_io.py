@@ -10,6 +10,7 @@ import re
 import shutil
 import sys
 import types
+import warnings
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +35,7 @@ RETIRED_KEYS = {
     "MEDIATION_BOOTSTRAP",
     "DO_PLOT",
     "FIG_FONT_FAMILY",
+    "LABEL_COL",
 }
 INI_SECTIONS: list[tuple[str, str, list[str]]] = [
     # 控制台版本台账（只读）：由 {RULES}\tools\gen\sync_project_page.py --ini 写入，
@@ -47,7 +49,7 @@ INI_SECTIONS: list[tuple[str, str, list[str]]] = [
         "INPUT", "MODULES_DIR", "RAD_SHEET", "CLIN_SHEET", "QC_SHEET", "ICC_SHEET",
         "RAD_ID_COL", "CLIN_ID_COL", "CLIN_PATH",
         "CLIN_SCORE", "QC_ID_COL", "QC_SCORE", "ICC_ID_COL", "ICC_SCORE",
-        "RAD_PATH", "LABEL_COL", "OUT_DIR",
+        "RAD_PATH", "OUT_DIR",
         "OUTCOME_OUT_SUBDIR",
         "EXTERNAL_FILE", "EXTERNAL_CLIN_SHEET", "EXTERNAL_RAD_SHEET",
         "USE_INTERNAL_SPLIT_WHEN_EXTERNAL",
@@ -388,6 +390,16 @@ def migrate_retired_settings(data: dict[str, Any]) -> dict[str, Any]:
     OUT_DIR_BASE 直接丢弃（输出目录由结局名 / SUBPROJECT_BY_OUTCOME 决定）。
     """
     out = dict(data or {})
+    # LABEL_COL retired (standard v1). Legacy ini may still carry it; read and
+    # ignore with an explicit deprecation warning, and never write it back.
+    if "LABEL_COL" in out:
+        warnings.warn(
+            "LABEL_COL is retired and ignored: the configured ID column "
+            "(CLIN_ID_COL) is the label column.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        out.pop("LABEL_COL", None)
     cols = [str(x).strip() for x in (out.get("OUTCOME_COLS") or []) if str(x).strip()]
     g = str(out.get("GROUP_SOURCE_COL") or "").strip()
     if not cols and g:
@@ -530,7 +542,8 @@ def write_ini(path: Path, data: dict[str, Any]) -> None:
     # 退役键等于默认：不写。非默认：写到 [retired]，下次读入仍认。
     legacy = [
         (k, data[k]) for k in data
-        if k in RETIRED_KEYS and not str(k).startswith("_") and not _retired_is_default(k, data[k])
+        if k in RETIRED_KEYS and k != "LABEL_COL"
+        and not str(k).startswith("_") and not _retired_is_default(k, data[k])
     ]
     legacy.sort(key=lambda kv: kv[0])
 

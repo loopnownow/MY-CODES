@@ -26,11 +26,17 @@ import numpy as np
 import pandas as pd
 
 MAX_LEVELS_DEFAULT = 5
+MISSING_LITERAL = "Missing"
 
 # 编码反查表：{列: {编码: 原文}}。表 1 / 表 2 / 列线图按它显示原始文字而不是 0/1/2。
 CODE_LABELS: Dict[str, Dict[float, str]] = {}
 
 _ID_LIKE = {"Name", "Patient_ID", "patient_id", "PatientID", "ID", "Group"}
+
+
+def _is_missing_literal(v: Any) -> bool:
+    """Literal 'Missing' is a missing marker, not a category (standard v1)."""
+    return isinstance(v, str) and v.strip().lower() == MISSING_LITERAL.lower()
 
 
 def max_levels(raw: Any = None) -> int:
@@ -112,6 +118,8 @@ def normalize_spec(raw: Any = None) -> Dict[str, Dict[str, float]]:
             lv = str(level).strip()
             if not lv:
                 continue
+            if lv.lower() == MISSING_LITERAL.lower():
+                continue
             m[lv] = _as_code(code, f"TEXT_ENCODE[{c!r}][{lv!r}]")
         if m:
             out[c] = m
@@ -137,7 +145,10 @@ def detect_text_columns(
             s = df[col]
             if not _is_text_series(s):
                 continue
-            vals = [str(v).strip() for v in s.dropna().tolist()]
+            vals = [
+                str(v).strip() for v in s.dropna().tolist()
+                if not _is_missing_literal(v)
+            ]
             levels = sorted({v for v in vals if v})
             if not levels:
                 continue
@@ -240,7 +251,11 @@ def apply(
         s = out[col]
         if pd.api.types.is_numeric_dtype(s):
             continue
-        key = s.map(lambda v: str(v).strip() if pd.notna(v) else "")
+        key = s.map(
+            lambda v: (
+                "" if pd.isna(v) or _is_missing_literal(v) else str(v).strip()
+            )
+        )
         codes = key.map(lambda k: mapping.get(k, np.nan))
         bad = sorted({k for k in key.unique().tolist() if k and k not in mapping})
         out[col] = pd.to_numeric(codes, errors="coerce")

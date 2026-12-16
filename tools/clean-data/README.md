@@ -95,7 +95,7 @@ python %GROK_ROOT%\_GitHub\MY-CODES\tools\clean-data\fill_cln_from_discharge.py 
 
 ## 数据契约：cln / rad / qc
 
-下游 RAD console 读 `CLIN_SHEET="cln"` / `RAD_SHEET="rad"` / `QC_SHEET="qc"`，ID 列名 `Pateint_ID`（拼写沿用 settings.ini，故意不改），结局列 `Group`。
+下游 RAD console 读 `CLIN_SHEET="cln"` / `RAD_SHEET="rad"` / `QC_SHEET="qc"`，ID 列名 `Patient_ID`，结局列 `Group`。
 
 `tidy_complete.py --layout cln-rad-qc` 按此约定切表。
 

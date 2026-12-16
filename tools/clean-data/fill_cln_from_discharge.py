@@ -38,7 +38,7 @@ import tidy_yt_rdl as PATHS  # noqa: E402
 
 REC_HEAD = re.compile(r"(?m)^\[(\d+)\]\s*(\S+?)[（(]住院[）)]")
 RE_KI = re.compile(r"Ki[\s\-]?67\s*[（(]\s*([\d.]+)\s*(?:[-~–—]\s*([\d.]+))?\s*%")
-RE_IHC = re.compile(r"(MDM2|CDK4)\s*[（(]\s*([+\-±])\s*[）)]")
+RE_IHC = re.compile(r"(MDM2|CDK4)\s*[（(]\s*([^）)]+?)\s*[）)]")
 RE_AMP = re.compile(r"(MDM2|CDK4)\s*(?:基因)?\s*(扩增|缺失)")
 
 
@@ -68,7 +68,15 @@ def ext_ihc(t, marker):
     vals = set()
     for m in RE_IHC.finditer(t):
         if m.group(1) == marker:
-            vals.add("Positive" if m.group(2) == "+" else "Negative")
+            raw = m.group(2).strip()
+            if re.search(r"未查|未做|未测", raw):
+                vals.add("Missing")
+            elif "+" in raw or "阳性" in raw:
+                vals.add("Positive")  # 1+/2+/3+/+++/± all contain +
+            elif "-" in raw or "阴性" in raw or "未见" in raw:
+                vals.add("Negative")
+            else:
+                vals.add("Missing")
     for m in RE_AMP.finditer(t):
         if m.group(1) == marker:
             vals.add("Positive" if m.group(2) == "扩增" else "Negative")

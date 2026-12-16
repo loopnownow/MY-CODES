@@ -147,6 +147,8 @@ def test_literal_zero_not_missing():
     assert ra.is_missing_label("") is True
     assert ra.is_missing_label(None) is True
     assert ra.is_missing_label(float("nan")) is True
+    assert ra.is_missing_label("Missing") is True
+    assert ra.normalize_label("Missing") is None
 
 
 def test_per_circle_n_and_no_shared_1399_intersection():

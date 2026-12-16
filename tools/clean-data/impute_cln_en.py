@@ -5,7 +5,8 @@ impute_cln_en.py — 调用 modules 插补 cln 工作单，并将所有工作单
     1. 读取 data_merged.xlsx（cln + rad 两个工作单）
     2. 按映射字典将两个工作单的列名全部改为英文
     3. 对 cln 调用 modules.utils.u_impute.z_impute 按 Group 分层插补
-       （Sex 分类变量：F=0/M=1 编码 → 组内 mice 插补 → 还原英文标签 M/F）
+       （Sex 分类变量：legacy M/F/U → canonical Male/Female/Missing；
+         Missing=NA → 组内插补 → 还原 Male/Female/Missing）
     4. 写出 data_merged_imputed_en.xlsx，含 3 个工作单：
          cln     — 插补后的临床表（英文列名）
          rad     — 影像组学表（英文列名）
@@ -32,7 +33,8 @@ if str(STATS_ROOT) not in sys.path:
 if str(_TIDY) not in sys.path:
     sys.path.insert(0, str(_TIDY))
 
-from modules.utils.u_impute import z_impute  # noqa: E402
+from modules.utils.u_impute import normalize_missing_literal, z_impute  # noqa: E402
+from tidy_io import canonical_sex  # noqa: E402
 from tidy_paths import project_root  # noqa: E402
 
 # ==================== CONFIG ====================
@@ -109,7 +111,7 @@ RAD_COL_MAP: Dict[str, str] = {
 
 # 分类变量编码说明（写入 mapping 表）
 CAT_ENCODING_NOTES: Dict[str, str] = {
-    "Sex": "categorical: F=0, M=1 → 组内 mice 插补 → 就近取整还原为英文标签 M/F",
+    "Sex": "categorical: legacy M/F/U → Male/Female/Missing; Missing=NA → 组内插补 → 还原 Male/Female/Missing",
     "Group": "outcome label: HC / MCI (not imputed)",
 }
 
@@ -181,6 +183,8 @@ def main() -> None:
     # ── 列名英文化 ──
     cln = _rename_columns(cln_raw, CLN_COL_MAP, CLN_SHEET)
     rad = _rename_columns(rad_raw, RAD_COL_MAP, RAD_SHEET)
+    if "Sex" in cln.columns:
+        cln["Sex"] = cln["Sex"].map(canonical_sex)
 
     bad_cln = _has_non_ascii(list(cln.columns))
     bad_rad = _has_non_ascii(list(rad.columns))
@@ -190,7 +194,7 @@ def main() -> None:
 
     # ── 插补前缺失统计 ──
     print("\n  Missing before imputation (cln):")
-    miss_before = cln.isna().sum()
+    miss_before = normalize_missing_literal(cln).isna().sum()
     print(miss_before[miss_before > 0].to_string())
 
     # ── 调用 modules 插补（按 Group 分层；Sex 分类编码插补还原）──
@@ -205,6 +209,10 @@ def main() -> None:
     )
     if imputed is None:
         raise RuntimeError("z_impute 返回 None，插补未执行")
+    if "Sex" in imputed.columns:
+        # Imputed labels are restored; any still-missing cell becomes the
+        # canonical categorical missing marker.
+        imputed["Sex"] = imputed["Sex"].map(canonical_sex)
 
     # ── 插补后缺失统计 ──
     print("\n  Missing after imputation (cln):")
@@ -215,7 +223,7 @@ def main() -> None:
     # ── 分类变量英文标签校验 ──
     sex_vals = sorted(imputed["Sex"].dropna().unique())
     print(f"\n  Sex values after imputation: {sex_vals}")
-    if not set(sex_vals).issubset({"M", "F"}):
+    if not set(sex_vals).issubset({"Male", "Female", "Missing"}):
         raise ValueError(f"Sex 插补后出现非英文标签: {sex_vals}")
 
     # ── 构建 mapping 表 ──

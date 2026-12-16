@@ -81,7 +81,7 @@ def is_missing_label(v: Any) -> bool:
     s = str(v).strip()
     if s == "":
         return True
-    if s.lower() in {"nan", "none", "nat", "na", "<na>", "null"}:
+    if s.lower() in {"nan", "none", "nat", "na", "<na>", "null", "missing"}:
         return True
     return False
 
