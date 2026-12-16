@@ -268,6 +268,15 @@ CREATE TABLE qc(
 );
 ```
 
+### 2.1 可选提取暂存模块（standard v1）
+
+`extract_run` / `extract_hit` / `extract_review` / `extract_apply` 是可选子库模块，DDL 单一来源为
+`modules/utils/extract_schema.py`。`schema.sql` 的 `-- @section staging` 由 `mkschema.py` 从该模块嵌入
+（带 `staging_source_sha256`），`newdb.py --with-staging` 才建表并写 `meta.staging_version='v1'`；
+默认 newdb 不建暂存表，历史项目不自动迁移。存量项目用 `migrate_staging_v1.py` 显式迁移/只读检查，
+`u_extract.ensure_staging_tables` 使用同一份 DDL。表带 `run_id` / `canonical_id` / `status` / `hit_id`
+索引与到 `extract_run` / `src` 的外键；抽取只写暂存，复核后由 promote 写 `clin` 并记 `extract_apply`。
+
 ## 3. 时点规则（月为原子，clin 聚合）
 
 - 存储原子 = `period_month`（`YYYY-MM`）+ `month_ix`（整数，排序/窗口用）。
@@ -394,9 +403,23 @@ blob:<容器库文件名>@<容器构建日>:src_id=<旧库 src_id>#<sheet_name>
 
 ## 10. 全局词典库 DDL（`{RAW}\Family\dict.db`，standard v1）
 
-全局词典库不是家族库/子库的 build 输入；`mkschema.py` 把它编译进 `schema.sql` 的 `-- @section dict` 段（位于 family 段之前），`newdb.py` / `mkdict.py` 只切 family 与 project 两段。`dict` 保留原 14 列并追加 standard v1 的 7 列（共 21 列）；`item_alias` … `ref_range` 8 张表给提取流水线用，**CJK 只允许出现在这 8 张提取相关表**（alias/pattern/enum source/fixture text），业务值保持 ASCII。`extract_rule` / `extract_fixture` / `extract_override` 只建表、本批不预填；没有来源支撑的换算因子/参考区间一律 NULL + 原因，不许编造数字。
+全局词典库不是家族库/子库的 build 输入；`mkschema.py` 把它编译进 `schema.sql` 的 `-- @section dict` 段（位于 family 段之前），`newdb.py` / `mkdict.py` 只切 family 与 project 两段。`dict` 保留原 14 列并追加 standard v1 的 7 列（共 21 列）；`canonical_item` 是 standard v1 的规范项目定义层（`canonical_id` → 标准名、单位、小数位、枚举域、簇、状态、版本、来源），抽取元数据先聚合 `dict` 项目行、缺处回退到该表；`item_alias` … `ref_range` 8 张表给提取流水线用，**CJK 只允许出现在提取相关表**（alias/pattern/enum source/fixture text），业务值保持 ASCII。`extract_rule` / `extract_fixture` / `extract_override` 只建表、本批不预填；没有来源支撑的换算因子/参考区间一律 NULL + 原因，不许编造数字。
 
 ```sql
+CREATE TABLE canonical_item (
+  canonical_id   TEXT PRIMARY KEY,
+  standard_name  TEXT NOT NULL,
+  unit_si        TEXT,
+  decimals       INTEGER,
+  enum_id        TEXT,
+  cluster        TEXT,
+  status         TEXT NOT NULL DEFAULT 'active',
+  source         TEXT,
+  standard_version TEXT NOT NULL DEFAULT 'v1',
+  description    TEXT,
+  updated_at     TEXT NOT NULL
+);
+
 CREATE TABLE dict(
   scope        TEXT NOT NULL,       -- 'family' | 'proj:<slug>' | 'stage'
   table_name   TEXT NOT NULL,

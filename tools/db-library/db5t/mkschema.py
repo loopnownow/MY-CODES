@@ -25,10 +25,20 @@ import re
 import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
+REPO_ROOT = HERE.parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+from modules.utils.extract_schema import (  # noqa: E402
+    STAGING_SECTION_SQL,
+    STAGING_VERSION,
+)
+
 MODS = ('radiomics', 'us', 'mri', 'ct', 'pet', 'path', 'report')
 MARK_FAM = '-- @section family'
 MARK_PROJ = '-- @section project'
 MARK_DICT = '-- @section dict'
+MARK_STAGING = '-- @section staging'
+STAGING_SOURCE = REPO_ROOT / 'modules' / 'utils' / 'extract_schema.py'
 
 
 def sha256(path) -> str:
@@ -97,12 +107,15 @@ def render(md_path: pathlib.Path) -> str:
         '-- 生成器：tools/db-library/db5t/mkschema.py\n'
         f'-- source: {md_path.name}\n'
         f'-- source_sha256: {sha256(md_path)}\n'
+        f'-- staging_source_sha256: {sha256(STAGING_SOURCE)}\n'
         '-- 用法：newdb.py 按 @section 标记切分，家族库段落已剔除 dict 表（契 3）；'
-        '全局词典为可选的 @section dict（不参与 newdb 建库）。\n'
+        '全局词典为可选的 @section dict；提取暂存为可选的 @section staging'
+        f'（{STAGING_VERSION}，newdb --with-staging）。\n'
     )
     parts = [head]
     if gdict:
         parts.append(MARK_DICT + '\n' + gdict + '\n\n')
+    parts.append(MARK_STAGING + '\n' + STAGING_SECTION_SQL + '\n\n')
     parts.append(MARK_FAM + '\n' + fam.rstrip() + '\n\n' + MARK_PROJ + '\n' + proj.rstrip() + '\n')
     return ''.join(parts)
 
@@ -112,6 +125,15 @@ def recorded_sha(path: pathlib.Path):
         return None
     for line in path.read_text(encoding='utf-8').splitlines()[:8]:
         if line.startswith('-- source_sha256:'):
+            return line.split(':', 1)[1].strip()
+    return None
+
+
+def recorded_staging_sha(path: pathlib.Path):
+    if not path.exists():
+        return None
+    for line in path.read_text(encoding='utf-8').splitlines()[:10]:
+        if line.startswith('-- staging_source_sha256:'):
             return line.split(':', 1)[1].strip()
     return None
 
@@ -132,11 +154,18 @@ def main(argv=None) -> int:
         return 2
     want = sha256(a.md)
     have = recorded_sha(a.out)
+    want_staging = sha256(STAGING_SOURCE)
+    have_staging = recorded_staging_sha(a.out)
     if a.check:
-        if have == want:
+        if have == want and have_staging == want_staging:
             print(f'OK   {a.out}  (source_sha256={want[:12]}…)')
             return 0
-        print(f'STALE {a.out}\n  source={a.md} sha256={want[:12]}…\n  built_on sha256={(have or "-")[:12]}…')
+        print(
+            f'STALE {a.out}\n  source={a.md} sha256={want[:12]}…\n'
+            f'  built_on sha256={(have or "-")[:12]}…\n'
+            f'  staging={STAGING_SOURCE.name} sha256={want_staging[:12]}…\n'
+            f'  built_on staging sha256={(have_staging or "-")[:12]}…'
+        )
         return 1
 
     sql = render(a.md)

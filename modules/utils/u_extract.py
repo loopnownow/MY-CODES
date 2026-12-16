@@ -36,6 +36,8 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
+from modules.utils.extract_schema import STAGING_DDL, STAGING_INDEX_DDL, STAGING_VERSION
+
 MISSING = "Missing"
 
 # Canonical ids that identify people / contact details / dates.  They must never
@@ -65,11 +67,6 @@ PHI_COLUMN_TOKENS = (
     "imaging_no",
     "sample_no",
 )
-
-#: Canonical metadata declared by ``standard-v1-dictionary.md`` that is not yet
-#: present on any ``dict`` row in the global dictionary.  Used only when the
-#: dictionary itself has no value; never invents units or reference intervals.
-STANDARD_FALLBACK_META: dict[str, "ItemMeta"] = {}
 
 _SUPERSCRIPTS = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻", "0123456789+-")
 _MISSING_TOKEN_RE = re.compile(
@@ -359,6 +356,9 @@ class ItemMeta:
     unit_si: Optional[str] = None
     cluster: Optional[str] = None
     full_name: Optional[str] = None
+    standard_name: Optional[str] = None
+    enum_id: Optional[str] = None
+    standard_version: Optional[str] = None
 
 
 @dataclass
@@ -514,6 +514,11 @@ def compute_rule_snapshot_sha(conn: sqlite3.Connection) -> str:
     for table, sql in queries.items():
         if _table_exists(conn, table):
             payload[table] = _fetch_dicts(conn, sql)
+    if _table_exists(conn, "canonical_item"):
+        payload["canonical_item"] = _fetch_dicts(
+            conn,
+            "SELECT * FROM canonical_item ORDER BY canonical_id, standard_version",
+        )
     if _table_exists(conn, "dict"):
         payload["dict_meta"] = _fetch_dicts(
             conn,
@@ -537,6 +542,7 @@ class ExtractConfig:
     overrides: list[Override]
     targets: dict[tuple[str, str], set[tuple[str, str]]]
     targets_all: dict[str, set[tuple[str, str]]]
+    canonical_items: dict[str, ItemMeta]
     snapshot_sha: str
 
     # -- loading ---------------------------------------------------------
@@ -629,10 +635,34 @@ class ExtractConfig:
             item_meta: dict[str, ItemMeta] = {}
             targets: dict[tuple[str, str], set[tuple[str, str]]] = {}
             targets_all: dict[str, set[tuple[str, str]]] = {}
+            canonical_items: dict[str, ItemMeta] = {}
+            if _table_exists(conn, "canonical_item"):
+                for row in _fetch_dicts(
+                    conn,
+                    "SELECT canonical_id, standard_name, unit_si, decimals, enum_id, "
+                    "cluster, status, standard_version FROM canonical_item "
+                    "WHERE status='active' ORDER BY canonical_id, standard_version",
+                ):
+                    cid = str(row["canonical_id"])
+                    dec = row.get("decimals")
+                    try:
+                        dec = int(dec) if dec is not None else None
+                    except (TypeError, ValueError):
+                        dec = None
+                    canonical_items[cid] = ItemMeta(
+                        decimals=dec,
+                        unit_si=row.get("unit_si"),
+                        cluster=row.get("cluster"),
+                        full_name=row.get("standard_name"),
+                        standard_name=row.get("standard_name"),
+                        enum_id=row.get("enum_id"),
+                        standard_version=row.get("standard_version"),
+                    )
             if _table_exists(conn, "dict"):
                 decimals: dict[str, set[int]] = {}
                 units: dict[str, set[str]] = {}
                 clusters: dict[str, set[str]] = {}
+                full_names: dict[str, set[str]] = {}
                 for row in _fetch_dicts(
                     conn,
                     "SELECT canonical_id, decimals, unit_si, cluster, full_name_en, scope, table_name, "
@@ -648,19 +678,29 @@ class ExtractConfig:
                         units.setdefault(cid, set()).add(str(row["unit_si"]))
                     if row.get("cluster"):
                         clusters.setdefault(cid, set()).add(str(row["cluster"]))
+                    if row.get("full_name_en"):
+                        full_names.setdefault(cid, set()).add(str(row["full_name_en"]))
                     if str(row.get("table_name") or "").lower() == "clin" and row.get("column_name"):
                         pair = (str(row["table_name"]), str(row["column_name"]))
                         targets.setdefault((cid, str(row.get("scope") or "")), set()).add(pair)
                         targets_all.setdefault(cid, set()).add(pair)
-                for cid in set(decimals) | set(units) | set(clusters):
+                for cid in set(decimals) | set(units) | set(clusters) | set(full_names) | set(canonical_items):
                     ds = decimals.get(cid, set())
                     us = units.get(cid, set())
                     cs = clusters.get(cid, set())
+                    fs = full_names.get(cid, set())
+                    definition = canonical_items.get(cid) or ItemMeta()
                     item_meta[cid] = ItemMeta(
-                        decimals=next(iter(ds)) if len(ds) == 1 else None,
-                        unit_si=next(iter(us)) if len(us) == 1 else None,
-                        cluster=next(iter(cs)) if len(cs) == 1 else None,
+                        decimals=next(iter(ds)) if len(ds) == 1 else definition.decimals,
+                        unit_si=next(iter(us)) if len(us) == 1 else definition.unit_si,
+                        cluster=next(iter(cs)) if len(cs) == 1 else definition.cluster,
+                        full_name=(next(iter(fs)) if len(fs) == 1 else None) or definition.full_name,
+                        standard_name=definition.standard_name,
+                        enum_id=definition.enum_id,
+                        standard_version=definition.standard_version,
                     )
+            else:
+                item_meta.update(canonical_items)
             ref_ranges: dict[str, list[RefRange]] = {}
             if _table_exists(conn, "ref_range"):
                 for row in _fetch_dicts(conn, "SELECT * FROM ref_range ORDER BY ref_id"):
@@ -708,21 +748,13 @@ class ExtractConfig:
             overrides=overrides,
             targets=targets,
             targets_all=targets_all,
+            canonical_items=canonical_items,
             snapshot_sha=snapshot,
         )
 
     # -- lookups ---------------------------------------------------------
     def get_item_meta(self, canonical_id: str) -> ItemMeta:
-        meta = self.item_meta.get(canonical_id) or ItemMeta()
-        fallback = STANDARD_FALLBACK_META.get(canonical_id)
-        if fallback is not None:
-            return ItemMeta(
-                decimals=meta.decimals if meta.decimals is not None else fallback.decimals,
-                unit_si=meta.unit_si or fallback.unit_si,
-                cluster=meta.cluster or fallback.cluster,
-                full_name=meta.full_name or fallback.full_name,
-            )
-        return meta
+        return self.item_meta.get(canonical_id) or ItemMeta()
 
     def all_ref_ranges(self) -> list[RefRange]:
         out: list[RefRange] = []
@@ -823,25 +855,6 @@ class ExtractConfig:
         if len(glob) > 1:
             return None, "target_ambiguous"
         return None, "target_unresolved"
-
-
-# Standard metadata that the dictionary's project-column rows do not yet carry.
-# The first three are owner-confirmed in standard-v1-dictionary.md; the 360ID
-# alignment entries (2026-12-16) are the approved expansion pending a canonical
-# item definition table.
-STANDARD_FALLBACK_META.update({
-    "lab.rbc": ItemMeta(decimals=2, unit_si="10^12/L", cluster="lab_heme"),
-    "lab.hct": ItemMeta(decimals=2, unit_si="L/L", cluster="lab_heme"),
-    "lab.egfr": ItemMeta(decimals=1, unit_si="mL/min/1.73m2", cluster="lab_biochem"),
-    "lab.ammonia": ItemMeta(decimals=1, unit_si="umol/L", cluster="lab_biochem"),
-    "lab.tba": ItemMeta(decimals=1, unit_si="umol/L", cluster="lab_biochem"),
-    "lab.lactate": ItemMeta(decimals=1, unit_si="mmol/L", cluster="lab_biochem"),
-    "lab.insulin": ItemMeta(decimals=2, unit_si="pmol/L", cluster="lab_biochem"),
-    "lab.ferritin": ItemMeta(decimals=1, unit_si="ng/mL", cluster="lab_biochem"),
-    "lab.hbsag": ItemMeta(decimals=2, unit_si="IU/mL", cluster="lab_biochem"),
-    "lab.po2": ItemMeta(decimals=2, unit_si="kPa", cluster="lab_biochem"),
-    "lab.pco2": ItemMeta(decimals=2, unit_si="kPa", cluster="lab_biochem"),
-})
 
 
 # ---------------------------------------------------------------------------
@@ -1346,6 +1359,52 @@ def fixture_coverage_problems(config: ExtractConfig) -> list[str]:
     return problems
 
 
+def canonical_definition_problems(config: ExtractConfig) -> list[str]:
+    """Every active rule's canonical id must have an active definition.
+
+    Numeric rules require a target unit and decimals; enum rules require an
+    existing ``enum_set``.  Each active definition must be backed by at least
+    one active rule and at least one fixture.
+    """
+    problems: list[str] = []
+    rules_by_cid: dict[str, list[Rule]] = {}
+    for rule in config.rules:
+        rules_by_cid.setdefault(rule.canonical_id, []).append(rule)
+        meta = config.canonical_items.get(rule.canonical_id)
+        if meta is None:
+            problems.append(
+                f"{rule.rule_id} v{rule.version}: no active canonical_item definition "
+                f"for {rule.canonical_id}"
+            )
+            continue
+        if rule.field_kind == "num":
+            if not meta.unit_si:
+                problems.append(f"{rule.canonical_id}: definition has no unit_si")
+            if meta.decimals is None:
+                problems.append(f"{rule.canonical_id}: definition has no decimals")
+        elif rule.field_kind == "enum":
+            if not meta.enum_id:
+                problems.append(f"{rule.canonical_id}: definition has no enum_id")
+            elif meta.enum_id not in config.enum_sets:
+                problems.append(
+                    f"{rule.canonical_id}: enum_id {meta.enum_id!r} is not in enum_set"
+                )
+            if rule.enum_id and meta.enum_id and rule.enum_id != meta.enum_id:
+                problems.append(
+                    f"{rule.rule_id} v{rule.version}: rule enum_id {rule.enum_id!r} "
+                    f"differs from definition enum_id {meta.enum_id!r}"
+                )
+    for cid in sorted(config.canonical_items):
+        own_rules = rules_by_cid.get(cid, [])
+        if not own_rules:
+            problems.append(f"{cid}: definition has no active rule")
+            continue
+        rule_ids = {r.rule_id for r in own_rules}
+        if not any(f.rule_id in rule_ids for f in config.fixtures):
+            problems.append(f"{cid}: definition has no fixture")
+    return problems
+
+
 def verify_fixtures(
     config: ExtractConfig, *, only_rule_ids: Optional[Iterable[str]] = None
 ) -> list[dict]:
@@ -1425,53 +1484,6 @@ def _fixture_value_matches(hit: dict, expected: str) -> bool:
 # Project-library staging
 # ---------------------------------------------------------------------------
 
-STAGING_DDL = (
-    """
-    CREATE TABLE IF NOT EXISTS extract_run (
-      run_id TEXT PRIMARY KEY, started_at TEXT NOT NULL, finished_at TEXT,
-      rule_snapshot_sha256 TEXT NOT NULL, src_files TEXT,
-      status TEXT NOT NULL CHECK (status IN ('running','done','failed')),
-      operator TEXT, note TEXT
-    )
-    """,
-    """
-    CREATE TABLE IF NOT EXISTS extract_hit (
-      hit_id INTEGER PRIMARY KEY, run_id TEXT NOT NULL,
-      canonical_id TEXT NOT NULL, rule_id TEXT NOT NULL, rule_version INTEGER NOT NULL,
-      field_kind TEXT NOT NULL, family_uid TEXT,
-      src_id INTEGER, src_file TEXT NOT NULL, src_sha256 TEXT,
-      page INTEGER, block_no INTEGER, cell_row INTEGER, cell_col INTEGER,
-      line INTEGER, sent_no INTEGER, char_start INTEGER NOT NULL, char_end INTEGER NOT NULL,
-      matched_text TEXT NOT NULL, label_text TEXT,
-      raw_value TEXT, raw_value2 TEXT, raw_unit TEXT, op TEXT, qualifier TEXT,
-      value_num REAL, value_enum TEXT, value_text TEXT,
-      unit_raw TEXT, unit_si TEXT, conversion_factor TEXT,
-      decimals INTEGER, value_rounded REAL, plausibility TEXT,
-      review_reason TEXT,
-      status TEXT NOT NULL DEFAULT 'staged'
-        CHECK (status IN ('staged','accepted','rejected','promoted')),
-      reader TEXT,
-      created_at TEXT NOT NULL
-    )
-    """,
-    """
-    CREATE TABLE IF NOT EXISTS extract_review (
-      review_id INTEGER PRIMARY KEY, run_id TEXT NOT NULL, hit_id INTEGER,
-      canonical_id TEXT, reason TEXT NOT NULL, severity TEXT NOT NULL DEFAULT 'P2',
-      detail TEXT, status TEXT NOT NULL DEFAULT 'open'
-        CHECK (status IN ('open','resolved','ignored')),
-      resolution TEXT, resolved_by TEXT, resolved_at TEXT, created_at TEXT NOT NULL
-    )
-    """,
-    """
-    CREATE TABLE IF NOT EXISTS extract_apply (
-      hit_id INTEGER PRIMARY KEY, run_id TEXT NOT NULL, family_uid TEXT NOT NULL,
-      target_table TEXT NOT NULL, target_column TEXT NOT NULL,
-      src_id INTEGER NOT NULL, src_row INTEGER, applied_at TEXT NOT NULL
-    )
-    """,
-)
-
 HIT_INSERT_COLUMNS = (
     "run_id", "canonical_id", "rule_id", "rule_version", "field_kind", "family_uid",
     "src_id", "src_file", "src_sha256", "page", "block_no", "cell_row", "cell_col",
@@ -1484,12 +1496,17 @@ HIT_INSERT_COLUMNS = (
 
 
 def ensure_staging_tables(conn: sqlite3.Connection) -> None:
-    """Create-if-absent the four staging tables (plus optional ``reader``)."""
-    for ddl in STAGING_DDL:
+    """Create-if-absent the optional staging module from the shared DDL."""
+    for ddl in STAGING_DDL + STAGING_INDEX_DDL:
         conn.execute(ddl)
     cols = {row[1] for row in conn.execute("PRAGMA table_info(extract_hit)")}
     if "reader" not in cols:
         conn.execute("ALTER TABLE extract_hit ADD COLUMN reader TEXT")
+    if _table_exists(conn, "meta"):
+        conn.execute(
+            "INSERT OR REPLACE INTO meta(k, v) VALUES ('staging_version', ?)",
+            (STAGING_VERSION,),
+        )
 
 
 def connect_project(db_path: str | os.PathLike[str], *, readonly: bool) -> sqlite3.Connection:
@@ -2122,6 +2139,7 @@ __all__ = [
     "extract_block",
     "extract_files",
     "fixture_coverage_problems",
+    "canonical_definition_problems",
     "verify_fixtures",
     "ensure_staging_tables",
     "stage_result",

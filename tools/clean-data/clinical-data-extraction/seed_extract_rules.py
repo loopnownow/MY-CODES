@@ -4,6 +4,8 @@
 
 Only INSERTs new rows.  Existing rules/fixtures are compared; any semantic
 difference aborts the whole run instead of silently updating the live dict.
+``--allow-upgrade`` explicitly retires an older active rule version before
+inserting the seed version (used for the HIS rule v2 migration).
 Dry-run is the default; with ``--apply`` a fresh backup is made and verified
 before the transaction commits.  Fixtures are run through the real matcher and
 every active rule is required to carry >=1 positive + >=1 negative fixture.
@@ -37,6 +39,7 @@ from extract_rules_seed import (  # noqa: E402
 )
 from modules.utils.u_extract import (  # noqa: E402
     ExtractConfig,
+    canonical_definition_problems,
     fixture_coverage_problems,
     sha256_file,
     verify_fixtures,
@@ -51,7 +54,7 @@ _FIXTURE_COMPARE = (
     "polarity", "text", "expected_value", "expected_unit", "expect_hit",
 )
 _COUNT_TABLES = (
-    "dict", "item_alias", "enum_set", "enum_map", "unit_conversion",
+    "dict", "canonical_item", "item_alias", "enum_set", "enum_map", "unit_conversion",
     "extract_rule", "extract_fixture", "extract_override", "ref_range",
 )
 
@@ -121,10 +124,13 @@ def _verify_backup(dict_path: Path, backup_path: Path) -> dict:
     }
 
 
-def _plan_rule_inserts(conn: sqlite3.Connection) -> tuple[list[dict], list[str], list[str]]:
+def _plan_rule_inserts(
+    conn: sqlite3.Connection, *, allow_upgrade: bool = False
+) -> tuple[list[dict], list[str], list[str], list[tuple[str, int]]]:
     to_insert: list[dict] = []
     skipped: list[str] = []
     conflicts: list[str] = []
+    to_retire: list[tuple[str, int]] = []
     for rule in RULES:
         existing = _row_dicts(
             conn,
@@ -146,12 +152,16 @@ def _plan_rule_inserts(conn: sqlite3.Connection) -> tuple[list[dict], list[str],
             (rule["rule_id"],),
         )
         if active:
-            conflicts.append(
-                f"rule {rule['rule_id']} already has active version(s) {[a['version'] for a in active]}"
-            )
-            continue
+            active_versions = {int(a["version"]) for a in active}
+            if allow_upgrade and active_versions and int(rule["version"]) not in active_versions:
+                to_retire.extend((rule["rule_id"], v) for v in sorted(active_versions))
+            else:
+                conflicts.append(
+                    f"rule {rule['rule_id']} already has active version(s) {[a['version'] for a in active]}"
+                )
+                continue
         to_insert.append(rule)
-    return to_insert, skipped, conflicts
+    return to_insert, skipped, conflicts, to_retire
 
 
 def _plan_fixture_inserts(conn: sqlite3.Connection) -> tuple[list[dict], list[str], list[str]]:
@@ -206,6 +216,11 @@ def main(argv=None) -> int:
     ap.add_argument("--apply", action="store_true", help="commit; default is dry-run")
     ap.add_argument("--backup-to", default=None, help="fresh backup path (required with --apply)")
     ap.add_argument("--no-verify", action="store_true", help="skip fixture run (not recommended)")
+    ap.add_argument(
+        "--allow-upgrade",
+        action="store_true",
+        help="retire an older active version before inserting the seed version",
+    )
     args = ap.parse_args(argv)
 
     dict_path = Path(args.dict_db)
@@ -233,15 +248,29 @@ def main(argv=None) -> int:
     before = _counts(conn)
     conn.execute("BEGIN")
     try:
-        rule_inserts, rule_skips, rule_conflicts = _plan_rule_inserts(conn)
+        rule_inserts, rule_skips, rule_conflicts, rule_retire = _plan_rule_inserts(
+            conn, allow_upgrade=args.allow_upgrade
+        )
         fx_inserts, fx_skips, fx_conflicts = _plan_fixture_inserts(conn)
         conflicts = rule_conflicts + fx_conflicts
         if conflicts:
             raise SystemExit("seed conflicts; nothing written:\n  " + "\n  ".join(conflicts))
+        for rid, version in rule_retire:
+            conn.execute(
+                "UPDATE extract_rule SET status='retired' "
+                "WHERE rule_id=? AND version=? AND status='active'",
+                (rid, version),
+            )
         _insert_rules(conn, rule_inserts)
         _insert_fixtures(conn, fx_inserts)
         if not args.no_verify:
             cfg = ExtractConfig.from_db(dict_path, connection=conn)
+            definition_problems = canonical_definition_problems(cfg)
+            if definition_problems:
+                raise SystemExit(
+                    "canonical definition problems; nothing written:\n  "
+                    + "\n  ".join(definition_problems)
+                )
             problems = fixture_coverage_problems(cfg)
             if problems:
                 raise SystemExit("fixture coverage problems; nothing written:\n  " + "\n  ".join(problems))
@@ -273,6 +302,7 @@ def main(argv=None) -> int:
         "rules_seed": len(RULES),
         "fixtures_seed": len(FIXTURES),
         "rules_to_insert": len(rule_inserts),
+        "rules_retired": len(rule_retire),
         "rules_skipped_existing": len(rule_skips),
         "fixtures_to_insert": len(fx_inserts),
         "fixtures_skipped_existing": len(fx_skips),

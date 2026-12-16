@@ -1,4 +1,4 @@
-"""t2357u: D100 same-table workbook shard cap (official 5t gate).
+"""D106 same-table workbook shard cap (official 5t gate).
 
 Contract (MY-RULES db-schema.md): a single target table may occupy at
 most 5 workbook sheets (shards). A workbook may have more than 5
@@ -87,7 +87,7 @@ def test_six_map_sheets_same_table_fail(tmp_path):
     pairs = [(f"clin_{i}", "clin") for i in range(1, 7)]
     _write_map(db.parent, slug, pairs)
     _write_xlsx(db.parent, slug, [s for s, _ in pairs])
-    lines, n = GATES.d100_table_shards([(slug, db)])
+    lines, n = GATES.d106_table_shards([(slug, db)])
     assert n == 1
     text = "\n".join(lines)
     assert "!! P1" in text
@@ -118,7 +118,7 @@ def test_five_shards_plus_other_tables_pass(tmp_path):
     ]
     _write_map(db.parent, slug, pairs)
     _write_xlsx(db.parent, slug, [s for s, _ in pairs])
-    lines, n = GATES.d100_table_shards([(slug, db)])
+    lines, n = GATES.d106_table_shards([(slug, db)])
     assert n == 0
     assert "!!" not in "\n".join(lines)
 
@@ -132,7 +132,7 @@ def test_nine_distinct_tables_are_not_a_cap_violation(tmp_path):
     ]
     slug, db = _leaf(tmp_path, "tyq_DMN", tables)
     _write_xlsx(db.parent, slug, tables)
-    lines, n = GATES.d100_table_shards([(slug, db)])
+    lines, n = GATES.d106_table_shards([(slug, db)])
     assert n == 0
     assert "!!" not in "\n".join(lines)
 
@@ -141,7 +141,7 @@ def test_six_xlsx_suffix_shards_fail_without_map(tmp_path):
     slug, db = _leaf(tmp_path, "demo", ["clin", "person"])
     sheets = ["clin"] + [f"clin_{i}" for i in range(2, 7)]
     _write_xlsx(db.parent, slug, sheets)
-    lines, n = GATES.d100_table_shards([(slug, db)])
+    lines, n = GATES.d106_table_shards([(slug, db)])
     assert n == 1
     assert "!! P1" in "\n".join(lines)
 
@@ -152,7 +152,7 @@ def test_renamed_sheets_still_count_via_map_target(tmp_path):
     aliases = [f"clin_part{i}" for i in range(1, 7)]
     _write_map(db.parent, slug, [(s, "clin") for s in aliases])
     _write_xlsx(db.parent, slug, aliases)
-    lines, n = GATES.d100_table_shards([(slug, db)])
+    lines, n = GATES.d106_table_shards([(slug, db)])
     assert n == 1
     text = "\n".join(lines)
     assert "clin" in text

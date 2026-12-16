@@ -37,15 +37,26 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import paths  # noqa: E402
 
+REPO_ROOT = HERE.parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+from modules.utils.standard_v1_items import (  # noqa: E402
+    COLUMNS as CANONICAL_ITEM_COLUMNS,
+    item_rows as canonical_item_rows,
+)
+
 # ---------- 迁移目标 schema ----------
 DICT_ORIGINAL_COLS = (
     'scope', 'table_name', 'column_name', 'role', 'dtype', 'aliases', 'unit',
     'unit_si', 'enum_values', 'canonical_id', 'source', 'missing_rule',
     'description', 'added_on',
 )
-# 本次允许回填的既有列：unit_si / canonical_id（仍只填空值）；其余原 14 列必须原样保留。
+# The explicit ambiguity cleanup may update role / unit / description on the
+# three evidence-backed project rows, so those are excluded from the invariant
+# alongside the backfilled unit_si / canonical_id columns.
 DICT_PROTECTED_COLS = tuple(c for c in DICT_ORIGINAL_COLS
-                            if c not in ('unit_si', 'canonical_id'))
+                            if c not in ('unit_si', 'canonical_id', 'role', 'unit',
+                                         'description'))
 DICT_ADDED_COLS = (
     ('cluster', 'TEXT'),
     ('full_name_en', 'TEXT'),
@@ -57,6 +68,19 @@ DICT_ADDED_COLS = (
 )
 
 TABLES = (
+    ('canonical_item', """CREATE TABLE IF NOT EXISTS canonical_item (
+  canonical_id TEXT PRIMARY KEY,
+  standard_name TEXT NOT NULL,
+  unit_si TEXT,
+  decimals INTEGER,
+  enum_id TEXT,
+  cluster TEXT,
+  status TEXT NOT NULL DEFAULT 'active',
+  source TEXT,
+  standard_version TEXT NOT NULL DEFAULT 'v1',
+  description TEXT,
+  updated_at TEXT NOT NULL
+)"""),
     ('item_alias', """CREATE TABLE IF NOT EXISTS item_alias (
   canonical_id TEXT NOT NULL,
   alias_norm TEXT NOT NULL,
@@ -169,6 +193,9 @@ TABLES = (
 )"""),
 )
 TABLE_EXPECTED_COLS = {
+    'canonical_item': ['canonical_id', 'standard_name', 'unit_si', 'decimals',
+                       'enum_id', 'cluster', 'status', 'source',
+                       'standard_version', 'description', 'updated_at'],
     'item_alias': ['canonical_id', 'alias_norm', 'lang', 'alias_kind', 'priority', 'source'],
     'enum_set': ['enum_id', 'values', 'max_levels', 'missing_label', 'description'],
     'enum_map': ['enum_id', 'src_value_norm', 'norm_value', 'match_kind', 'priority',
@@ -485,10 +512,18 @@ def load_alias_map(path: pathlib.Path):
 
 def item_alias_rows(alias_rows):
     out = {}
+    forbidden = {
+        ('nlr', 'lab.neutrophil'),
+        ('plr', 'lab.lymphocyte'),
+    }
 
     def add(cid, alias, kind, priority, source):
         a = norm_alias(alias)
         if not a:
+            return
+        if (a, cid) in forbidden:
+            # Old alias-map entries: NLR/PLR are derived items, not the
+            # numerator/denominator cell counts.
             return
         key = (a, cid)
         row = (cid, a, 'zh' if has_cjk(alias) else 'en', kind, priority, source)
@@ -503,7 +538,12 @@ def item_alias_rows(alias_rows):
     for cid, _unit in EXTRA_ANALYTES:
         add(cid, cid.split('.', 1)[1], 'proposed_analyte', 50,
             'standard-v1-dictionary.md#new-analytes')
-    return list(out.values())
+    by_alias = defaultdict(set)
+    for row in out.values():
+        by_alias[row[1]].add(row[0])
+    # A surface alias that still points at two different canonical ids is
+    # context-dependent (eGFR kidney vs EGFR pathology); do not auto-fill it.
+    return [row for row in out.values() if len(by_alias[row[1]]) == 1]
 
 
 # ---------- 数据：unit_conversion ----------
@@ -550,6 +590,22 @@ def unit_conversion_rows():
         add('lab.egfr', fr, to, None, exact=0,
             blocked='eGFR formula-dependent (CKD-EPI vs MDRD, race coefficients); '
                     'no universal conversion',
+            source='standard-v1-spec.md §7; standard-v1-extract-rules.md')
+    # PaO2 / PaCO2 pressure conversion: exact SI definition (1 mmHg = 0.133322 kPa).
+    for item in ('lab.po2', 'lab.pco2'):
+        add(item, 'mmHg', 'kPa', '0.133322',
+            source='SI unit definition (exact): 1 mmHg = 0.133322 kPa')
+        add(item, 'kPa', 'mmHg', '7.50062',
+            source='SI unit definition (exact): 1 kPa = 7.50062 mmHg')
+    # Insulin and HBsAg assay-dependent units are staged for review, never
+    # silently converted to pmol/L or IU/mL.
+    for fr in ('mIU/L', 'mIU/mL', 'uIU/mL', 'uU/mL'):
+        add('lab.insulin', fr, 'pmol/L', None, exact=0,
+            blocked='insulin mIU/L vs pmol/L is assay/kit-dependent; no universal factor',
+            source='standard-v1-spec.md §7; standard-v1-extract-rules.md')
+    for fr in ('COI', 'S/CO'):
+        add('lab.hbsag', fr, 'IU/mL', None, exact=0,
+            blocked='HBsAg COI / S-CO are assay-dependent; no universal factor to IU/mL',
             source='standard-v1-spec.md §7; standard-v1-extract-rules.md')
     return rows
 
@@ -765,6 +821,72 @@ def backfill_dict(con, status_new):
     return stats
 
 
+def cleanup_alias_ambiguity(con) -> dict:
+    """Remove the owner-rejected ambiguous alias rows from the live table."""
+    targets = (
+        ("nlr", "lab.neutrophil"),
+        ("plr", "lab.lymphocyte"),
+        ("egfr", "lab.egfr"),
+        ("egfr", "pth.egfr"),
+    )
+    removed = 0
+    for alias_norm, cid in targets:
+        cur = con.execute(
+            "DELETE FROM item_alias WHERE alias_norm=? AND canonical_id=?",
+            (alias_norm, cid),
+        )
+        removed += int(cur.rowcount or 0)
+    return {
+        "removed": removed,
+        "remaining_ambiguous": con.execute(
+            "SELECT COUNT(*) FROM ("
+            "SELECT alias_norm FROM item_alias GROUP BY alias_norm "
+            "HAVING COUNT(DISTINCT canonical_id) > 1)"
+        ).fetchone()[0],
+    }
+
+
+def resolve_project_column_ambiguity(con) -> dict:
+    """Apply the evidence-backed project-column decisions (see handoff §6.3)."""
+    specs = (
+        (
+            "proj:wky_OEM", "nlr", "lab.nlr", "NLR", "derived",
+            "NLR = neutrophil / lymphocyte; verified against source values "
+            "(118 complete rows, 2026-12-16)",
+        ),
+        (
+            "proj:wky_OEM", "plr", "lab.plr", "PLR", "derived",
+            "PLR = platelet / lymphocyte; verified against source values "
+            "(118 complete rows, 2026-12-16)",
+        ),
+        (
+            "proj:zjl_WML", "egfr", "lab.egfr", "eGFR", "lab_biochem",
+            "numeric renal-panel egfr (kidney context; urea/cr/ua/urine "
+            "albumin adjacent); mapped to lab.egfr, not pathology pth.egfr",
+        ),
+    )
+    changed = {}
+    for scope, column, cid, full_name, cluster, description in specs:
+        if cid in ("lab.nlr", "lab.plr"):
+            cur = con.execute(
+                "UPDATE dict SET canonical_id=?, role='derived', unit='ratio', "
+                "unit_si='ratio', decimals=2, cluster=?, full_name_en=?, "
+                "status='active', description=? "
+                "WHERE scope=? AND table_name='clin' AND column_name=?",
+                (cid, cluster, full_name, description, scope, column),
+            )
+        else:
+            cur = con.execute(
+                "UPDATE dict SET canonical_id=?, role='covariate', "
+                "unit_si='mL/min/1.73m2', decimals=1, cluster=?, "
+                "full_name_en=?, status='active', description=? "
+                "WHERE scope=? AND table_name='clin' AND column_name=?",
+                (cid, cluster, full_name, description, scope, column),
+            )
+        changed[f"{scope}.{column}"] = int(cur.rowcount or 0)
+    return changed
+
+
 def fingerprint_dict_original(con):
     h = hashlib.sha256()
     cols = ','.join(DICT_PROTECTED_COLS)
@@ -796,6 +918,13 @@ def run(args, con, db_path, backup_info):
         'populated': {},
     }
 
+    # canonical item definitions (standard v1 item layer)
+    c_rows = canonical_item_rows()
+    report['populated']['canonical_item'] = {
+        'candidate': len(c_rows),
+        'inserted': insert_ignore(
+            con, 'canonical_item', list(CANONICAL_ITEM_COLUMNS), c_rows),
+    }
     # enum_set
     rows = enum_set_rows()
     report['populated']['enum_set'] = {
@@ -860,6 +989,8 @@ def run(args, con, db_path, backup_info):
     bf['matched_by_cid'] = dict(bf['matched_by_cid'])
     bf['ambiguous_groups'] = {'|'.join(k): v for k, v in bf['ambiguous_groups'].items()}
     report['backfill'] = bf
+    report['alias_cleanup'] = cleanup_alias_ambiguity(con)
+    report['project_cleanup'] = resolve_project_column_ambiguity(con)
 
     # 表计数
     names = [n for n, _ in TABLES]
@@ -908,6 +1039,8 @@ def print_report(rep, applied):
     print(f"backfill by scope: {bf['by_scope']}")
     print(f"backfill status_set: {bf['status_set']}")
     print(f"backfill ambiguous_groups: {bf['ambiguous_groups']}")
+    print(f"alias cleanup: {rep.get('alias_cleanup')}")
+    print(f"project cleanup: {rep.get('project_cleanup')}")
     print(f"dict preserved={rep['dict_rows_preserved']} "
           f"protected_columns_unchanged={rep['protected_columns_unchanged']} "
           f"integrity={rep['integrity']}")

@@ -13,6 +13,7 @@ import pytest
 from modules.utils.u_extract import (
     ExtractConfig,
     ensure_staging_tables,
+    canonical_definition_problems,
     extract_block,
     fixture_coverage_problems,
     list_hits,
@@ -26,6 +27,8 @@ from modules.utils.u_extract import (
     run_extraction,
     verify_fixtures,
 )
+from modules.utils.standard_v1_items import COLUMNS as CANONICAL_ITEM_COLUMNS
+from modules.utils.standard_v1_items import item_rows as canonical_item_rows
 
 ROOT = Path(__file__).resolve().parents[2]
 SEED_PATH = ROOT / "tools" / "clean-data" / "clinical-data-extraction" / "extract_rules_seed.py"
@@ -56,6 +59,12 @@ CREATE TABLE dict(
   decimals INTEGER, unit_old TEXT, conversion TEXT, conversion_source TEXT,
   status TEXT NOT NULL DEFAULT 'active',
   PRIMARY KEY (scope, table_name, column_name)
+);
+CREATE TABLE canonical_item (
+  canonical_id TEXT PRIMARY KEY, standard_name TEXT NOT NULL, unit_si TEXT,
+  decimals INTEGER, enum_id TEXT, cluster TEXT, status TEXT NOT NULL DEFAULT 'active',
+  source TEXT, standard_version TEXT NOT NULL DEFAULT 'v1', description TEXT,
+  updated_at TEXT NOT NULL
 );
 CREATE TABLE extract_rule (
   rule_id TEXT NOT NULL, version INTEGER NOT NULL, canonical_id TEXT NOT NULL,
@@ -196,6 +205,10 @@ TEST_UNIT_CONVERSION = [
     ("lab.dbil", "mg/dL", "umol/L", "17.1", "0", 1, None),
     ("lab.ddimer", "mg/L DDU", "mg/L FEU", None, "0", 0, "DDU/FEU assay-dependent"),
     ("lab.hba1c", "%", "mmol/mol", None, "0", 0, "NGSP/IFCC method-dependent"),
+    ("lab.po2", "mmHg", "kPa", "0.133322", "0", 1, None),
+    ("lab.pco2", "mmHg", "kPa", "0.133322", "0", 1, None),
+    ("lab.insulin", "mIU/L", "pmol/L", None, "0", 0, "assay-dependent"),
+    ("lab.hbsag", "S/CO", "IU/mL", None, "0", 0, "assay-dependent"),
 ]
 
 
@@ -222,6 +235,11 @@ def _make_dict_db(path: Path, *, seed: bool = True) -> Path:
             "cluster, decimals, unit_si, status) VALUES ('ref','meta',?,'feature',?,'2026-12-16',?,?,?,'active')",
             (cid, cid, cluster, decimals, unit_si),
         )
+    conn.executemany(
+        f"INSERT INTO canonical_item({', '.join(CANONICAL_ITEM_COLUMNS)}) "
+        f"VALUES ({', '.join(['?'] * len(CANONICAL_ITEM_COLUMNS))})",
+        canonical_item_rows(),
+    )
     if seed:
         rule_cols = [r[1] for r in conn.execute("PRAGMA table_info(extract_rule)")]
         for rule in SEED.RULES:
@@ -382,13 +400,63 @@ def test_enum_mapping_and_review_flag(dict_db):
     assert hits and hits[0]["value_enum"] == "Female"
 
 
-def test_standard_fallback_meta_for_dict_missing_items(dict_db):
+def test_canonical_item_definitions_supply_metadata(dict_db):
     cfg = ExtractConfig.from_db(dict_db)
     assert cfg.get_item_meta("lab.rbc").decimals == 2
     assert cfg.get_item_meta("lab.rbc").unit_si == "10^12/L"
     assert cfg.get_item_meta("lab.hct").decimals == 2
     assert cfg.get_item_meta("lab.egfr").decimals == 1
     assert cfg.get_item_meta("lab.egfr").unit_si == "mL/min/1.73m2"
+    assert "lab.rbc" in cfg.canonical_items
+    assert canonical_definition_problems(cfg) == []
+
+
+def test_canonical_definition_gate_catches_gaps(dict_db):
+    cfg = ExtractConfig.from_db(dict_db)
+    assert canonical_definition_problems(cfg) == []
+    conn = sqlite3.connect(dict_db)
+    try:
+        conn.execute("DELETE FROM canonical_item WHERE canonical_id='lab.rbc'")
+        conn.execute("INSERT INTO canonical_item(canonical_id, standard_name, status, "
+                     "standard_version, updated_at) VALUES ('lab.orphan','Orphan','active','v1','x')")
+        conn.commit()
+    finally:
+        conn.close()
+    problems = canonical_definition_problems(ExtractConfig.from_db(dict_db))
+    joined = "\n".join(problems)
+    assert "lab.rbc" in joined and "no active canonical_item definition" in joined
+    assert "lab.orphan" in joined and "no active rule" in joined
+
+
+def test_rule_v2_old_rules_and_his_code_line(dict_db):
+    cfg = ExtractConfig.from_db(dict_db)
+    versions = {r.rule_id: r.version for r in cfg.rules}
+    assert versions["lab.alt"] == 2
+    assert versions["cln.age"] == 2
+    assert versions["lab.hbsag"] == 2
+    assert versions["lab.ammonia"] == 1
+    alt = _extract(cfg, "谷丙转氨酶\nAUTO1476\n45 U/L", {"lab.alt"})
+    assert alt and alt[0]["value_rounded"] == 45.0
+    age = _extract(cfg, "年龄\nAUTO1476\n56岁", {"cln.age"})
+    assert age and age[0]["value_rounded"] == 56.0
+
+
+def test_template_fields_and_hbsag_qualitative_quantitative(dict_db):
+    cfg = ExtractConfig.from_db(dict_db)
+    assert _extract(cfg, "死亡患者尸检", {"cln.death"}) == []
+    assert _extract(cfg, "4.死亡 5.其他", {"cln.death"}) == []
+    assert _extract(cfg, "抢救：\n次", {"cln.resuscitation"}) == []
+    quant = _extract(cfg, "乙肝表面抗原0.021(-) IU/ml", {"lab.hbsag"})
+    assert quant and quant[0]["value_rounded"] == 0.02
+    assert quant[0]["unit_si"] == "IU/mL"
+    qual = _extract(cfg, "乙肝表面抗原 阴性", {"lab.hbsag.qual"})
+    assert qual and qual[0]["value_enum"] == "Negative"
+    blocked = _extract(cfg, "乙肝表面抗原 10 S/CO", {"lab.hbsag"})
+    assert blocked and "unit_conversion_blocked" in (blocked[0]["review_reason"] or "")
+    insulin = _extract(cfg, "血清胰岛素 12.3 mIU/L", {"lab.insulin"})
+    assert insulin and "unit_conversion_blocked" in (insulin[0]["review_reason"] or "")
+    po2 = _extract(cfg, "血氧分压 120 mmHg", {"lab.po2"})
+    assert po2 and po2[0]["unit_si"] == "kPa" and po2[0]["value_rounded"] == 16.0
 
 
 def test_360id_alignment_rules_and_new_fallback_meta(dict_db):
