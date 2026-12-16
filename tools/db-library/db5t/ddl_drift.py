@@ -34,10 +34,13 @@ def norm_type(t):
 
 
 def ddl_blocks():
-    """SCHEMA 里必须恰好两个 sql 块：family 在前、project 在后。"""
+    """SCHEMA 里至少两个 sql 块：family 在前、project 在后；可选第三块为全局词典库。
+
+    D58 只校验家族库/子库，所以只取前两块；第三块（global dict）由 dict 门禁另行核对。
+    """
     md = SCHEMA.read_text(encoding='utf-8')
     blocks = re.findall(r'```sql\n(.*?)```', md, re.S)
-    assert len(blocks) == 2, f'SCHEMA sql 块数 = {len(blocks)}，应为 2（{SCHEMA}）'
+    assert len(blocks) in (2, 3), f'SCHEMA sql 块数 = {len(blocks)}，应为 2 或 3（{SCHEMA}）'
     return blocks[0], blocks[1]
 
 
