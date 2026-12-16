@@ -2440,6 +2440,56 @@ def _read_xlsx(path, sheet):
     return read_sheet(path, sheet)
 
 
+def _meta_workbook_path(file: Optional[str] = None) -> str:
+    """Workbook holding the v1 meta sheet for the main load."""
+    rad_path = str(getattr(cfg, "RAD_PATH", "") or "").strip()
+    clin_path = str(getattr(cfg, "CLIN_PATH", "") or "").strip()
+    if rad_path and clin_path:
+        excel_file = str(file or "").strip()
+        cfg_input = str(getattr(cfg, "INPUT", "") or "").strip()
+        if excel_file and excel_file != cfg_input:
+            return excel_file
+        return clin_path
+    return str(file or getattr(cfg, "INPUT", "") or "").strip()
+
+
+def _check_meta_outcomes(path: Optional[str], label: str = "main") -> None:
+    """Enforce the v1 meta outcome gate when a v1 meta sheet exists.
+
+    Every selected OUTCOME_COLS entry must exist as a scope=column row with
+    outcome_candidate=true; otherwise raise ValueError. Workbooks without v1
+    meta (missing or legacy/unrelated meta) stay runnable: print one note only.
+    """
+    p = str(path or "").strip()
+    if not p or not os.path.isfile(p):
+        return
+    if Path(p).suffix.lower() == ".csv":
+        return
+    from modules.utils.u_meta import read_meta_workbook, validate_outcomes
+
+    meta = read_meta_workbook(p)
+    if meta is None:
+        print(
+            f"  meta [{label}]: no v1 meta sheet (legacy/unrelated meta ignored) "
+            "→ outcome meta check skipped"
+        )
+        return
+    outcome_cols = [
+        str(x).strip() for x in (getattr(cfg, "OUTCOME_COLS", None) or [])
+        if str(x).strip()
+    ]
+    issues = validate_outcomes(meta, outcome_cols)
+    if issues:
+        raise ValueError(
+            f"v1 meta outcome gate failed [{label}] for OUTCOME_COLS: "
+            + "; ".join(issues)
+        )
+    if outcome_cols:
+        print(
+            f"  meta [{label}]: v1 outcomes verified: {', '.join(outcome_cols)}"
+        )
+
+
 def _load_raw_tables(file: Optional[str] = None):
     """
     读取 rad / clin 原始表。
@@ -2648,6 +2698,7 @@ def _load_external_layer_body(file: str, clin_sheet: str, rad_sheet: str,
                               name: str,
                               block_sheets: Optional[Dict[str, str]] = None) -> DataLayer:
     """load_external_layer 主体（可临时覆盖 RAD_ID_COL）。"""
+    _check_meta_outcomes(file, label=f"external:{name}")
     blocks_raw: Dict[str, pd.DataFrame] = {}
     if block_sheets:
         sheets = _workbook_sheet_names(file)
@@ -2973,6 +3024,7 @@ def load_data(file: Optional[str] = None, ratio: Optional[float] = None,
         seed = int(getattr(cfg, "SEED", 66666) or 66666)
     print("═══ DATA LOADING & SPLIT ═══")
 
+    _check_meta_outcomes(_meta_workbook_path(file), label="main")
     rad_raw, blocks_raw, clin_raw, dual = _load_raw_tables(file)
 
     clin_raw = _assign_group_from_source(clin_raw)
@@ -3162,6 +3214,9 @@ def load_data(file: Optional[str] = None, ratio: Optional[float] = None,
         {
             "clin": clin,
             "clin_raw": clin_raw,
+            # Cox reads skipped columns back from cox_source; drop the same
+            # >50%-missing columns so Cox cannot reintroduce them.
+            "cox_source": cox_source,
             "rad": rad,
             **{f"block:{k}": v for k, v in blocks_all.items()},
         },

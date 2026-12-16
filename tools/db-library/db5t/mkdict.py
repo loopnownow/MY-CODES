@@ -32,8 +32,8 @@ import paths  # noqa: E402
 
 COLS = ('scope', 'table_name', 'column_name', 'role', 'dtype', 'aliases', 'unit',
         'unit_si', 'enum_values', 'canonical_id', 'source', 'missing_rule',
-        'description', 'cluster', 'full_name_en', 'unit_old', 'conversion',
-        'conversion_source', 'decimals', 'status', 'added_on')
+        'description', 'added_on', 'cluster', 'full_name_en', 'decimals',
+        'unit_old', 'conversion', 'conversion_source', 'status')
 STAGE_CLIN = ('family_uid', 'observed_on', 'period_month', 'cohort', 'group_v', 'subgroup',
               'src_id', 'src_row', 'merged_n', 'unk_seq', 'schema_block')
 STAGE_FAMILY = ('id', 'id_number', 'ref_project', 'ref_study', 'ref_batch')
@@ -53,14 +53,14 @@ DDL = """CREATE TABLE dict(
   source       TEXT,
   missing_rule TEXT,
   description  TEXT,
+  added_on     TEXT NOT NULL,
   cluster      TEXT,                -- standard v1 cluster
   full_name_en TEXT,                -- abbreviation -> English full name
+  decimals     INTEGER,             -- 0-2
   unit_old     TEXT,
   conversion   TEXT,
   conversion_source TEXT,
-  decimals     INTEGER,             -- 0-2
-  status       TEXT DEFAULT 'active',
-  added_on     TEXT NOT NULL,
+  status       TEXT NOT NULL DEFAULT 'active',
   PRIMARY KEY (scope, table_name, column_name)
 )"""
 

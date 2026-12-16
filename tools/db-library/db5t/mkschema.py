@@ -7,12 +7,14 @@
   python -B tools/db-library/db5t/mkschema.py --check            # 过期就 rc=1，不写盘
 
 规则（出自 db-build-contract.md 契 1 / 契 3）：
-- 只认 ```sql 围栏，按出现顺序：第 1 段 = 家族库 DDL，第 2 段 = 子工程库 DDL。
+- 只认 ```sql 围栏，按出现顺序：第 1 段 = 家族库 DDL，第 2 段 = 子工程库 DDL，
+  可选第 3 段 = 全局词典库 `Family\\dict.db` DDL（standard v1；放在文档 §10）。
 - 子工程库里的 `<mod>` 按 7 个模态展开：radiomics | us | mri | ct | pet | path | report。
 - 家族库的 `CREATE TABLE dict(...)` 整段剔除：契 3 目标态家族库不留 dict，词典读
   {RAW}\\Family\\dict.db（旧库里的 dict 表由 mkdict.py 归并成全局库）。
 - 生成文件首行记 source_sha256；--check 比的就是这个值，schema-v1.md 一改就过期。
-- 两段之间插 `-- @section family` / `-- @section project` 标记，newdb.py 据此切分。
+- 生成文件用 `-- @section dict`（全局词典，可选，置于最前）、`-- @section family` /
+  `-- @section project` 切分；newdb.py / mkdict.py 只消费后两段。
 
 自检：跑一次 --check，输出 `OK` 才算 schema.sql 与 schema-v1.md 同步。
 """
@@ -26,6 +28,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 MODS = ('radiomics', 'us', 'mri', 'ct', 'pet', 'path', 'report')
 MARK_FAM = '-- @section family'
 MARK_PROJ = '-- @section project'
+MARK_DICT = '-- @section dict'
 
 
 def sha256(path) -> str:
@@ -88,14 +91,20 @@ def render(md_path: pathlib.Path) -> str:
     if len(blocks) < 2:
         raise SystemExit(f'{md_path} 只找到 {len(blocks)} 段 ```sql，需要 2 段（家族库 / 子工程库）')
     fam, proj = strip_dict(blocks[0]), expand_mods(blocks[1])
+    gdict = blocks[2].rstrip() if len(blocks) >= 3 else ''
     head = (
         '-- schema.sql — 由 schema-v1.md 反编译生成，不要手改。\n'
         '-- 生成器：tools/db-library/db5t/mkschema.py\n'
         f'-- source: {md_path.name}\n'
         f'-- source_sha256: {sha256(md_path)}\n'
-        '-- 用法：newdb.py 按 @section 标记切分，家族库段落已剔除 dict 表（契 3）。\n'
+        '-- 用法：newdb.py 按 @section 标记切分，家族库段落已剔除 dict 表（契 3）；'
+        '全局词典为可选的 @section dict（不参与 newdb 建库）。\n'
     )
-    return head + MARK_FAM + '\n' + fam.rstrip() + '\n\n' + MARK_PROJ + '\n' + proj.rstrip() + '\n'
+    parts = [head]
+    if gdict:
+        parts.append(MARK_DICT + '\n' + gdict + '\n\n')
+    parts.append(MARK_FAM + '\n' + fam.rstrip() + '\n\n' + MARK_PROJ + '\n' + proj.rstrip() + '\n')
+    return ''.join(parts)
 
 
 def recorded_sha(path: pathlib.Path):

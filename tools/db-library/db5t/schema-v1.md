@@ -12,7 +12,7 @@ v1.4 增补（影像库 AITEE，据用户「按设备切库 + 考虑 ComBat + �
 
 ```text
 _DataBase\<family>\
-  _PHI\<family>db                 家族库：meta / id / id_number / dict / ref_project   ← 唯一 PHI 落点
+  _PHI\<family>db                 家族库：meta / id / id_number / ref_project / ref_study / ref_batch   ← 唯一 PHI 落点；词典读 {RAW}\Family\dict.db
   _PHI\<family>db.raw6t           迁移期旧库（core-6t 冻结只读），验收后移走
   <slug>\<slug>db                子工程库：meta / src / person / clin / _modules_<mod> / qc  ← 零 PHI
   <slug>\目录说明.md
@@ -77,29 +77,7 @@ CREATE TABLE id_number(
 );
 CREATE INDEX ix_idnum_value ON id_number(value);
 
-CREATE TABLE dict(
-  scope       TEXT NOT NULL,        -- 'family' | 'proj:<slug>'
-  table_name  TEXT NOT NULL,
-  column_name TEXT NOT NULL,
-  role        TEXT NOT NULL,        -- key | phi | quasi | outcome | feature | covariate | derived | text | aux
-  dtype       TEXT,                 -- int | real | text | date | enum | bool（必须按值推断，不许一律 text）
-  aliases     TEXT,                 -- 合并进本列的全部源表头，'|' 分隔（EC: 'CA125 | old-CA125'）
-  unit        TEXT,
-  source      TEXT,                 -- 旧 item.name / 原表列名
-  missing_rule TEXT,                -- 空值语义：未采集/未测/不适用
-  description TEXT,
-  cluster     TEXT,                 -- standard v1 cluster (id_time|demog|history|lab_heme|...)
-  full_name_en TEXT,                -- abbreviation -> English full name (D88/D89 authority)
-  unit_old    TEXT,                 -- source unit before conversion
-  conversion  TEXT,                 -- unit conversion formula/factor (assay-dependent -> review)
-  conversion_source TEXT,           -- source/origin of the conversion rule
-  decimals    INTEGER,              -- display/report decimals (0-2; integer analytes/scales 0)
-  status      TEXT NOT NULL DEFAULT 'active', -- active | proposed | deprecated
-  added_on    TEXT NOT NULL,
-  PRIMARY KEY (scope, table_name, column_name),
-  CHECK (role IN ('key','phi','quasi','outcome','feature','covariate','derived','text','aux'))
-);
--- 约束：role='phi' 只允许 scope='family'
+-- （dict 表已迁至全局词典库 {RAW}\Family\dict.db；21 列 DDL 见 §10）
 
 CREATE TABLE ref_project(           -- 家族库登记子库，跨库校验的清单来源
   slug        TEXT PRIMARY KEY,
@@ -146,7 +124,7 @@ CREATE TABLE ref_batch(             -- 影像批次 = 设备 + 重建参数集�
 );
 ```
 
-`dict` 落在家族库、用 `scope` 区分家族级与子库级（用户拍板 dict 放家族目录）。代价：子库单独打开时词典不可见，靠 `meta.dict_owner` + ATTACH。
+`dict` 落在全局词典库 `{RAW}\Family\dict.db`（契 3：家族库不留 `dict`）；用 `scope` 区分家族级、子库级与 `stage` 骨架行。子库单独打开时词典不可见，靠 `meta.dict_owner` + ATTACH；全局词典 DDL 见 §10。
 
 ## 2. 子工程库 DDL
 
@@ -413,3 +391,153 @@ blob:<容器库文件名>@<容器构建日>:src_id=<旧库 src_id>#<sheet_name>
 **9.6 标「重复」之前必须先逐格比。** 「计算版 / 最终版 / output」这类文件名不是内容断言：它可能是同一批数据的重算，也可能是换了参数（基线、阈值）的第二套结果，后者标 `duplicate` 就是把一套真值藏起来。做法：按自然键（如 qPCR 的 `Well`）连，比共有列的值——差异 0 → 才可标 `duplicate`；有差异 → 两版都 `active`，逐格 `qc(VALUE_CONFLICT, P1)`，报告写清差异集中在哪些列（若某测量列整列不同，基本就是两套参数，必须都留）。这条与 MCI 的 204 行逐格核对同一规矩。
 
 **9.3 五表之外的第六张 `meta` 表是基础设施，不是业务表。** 重申：`meta` k/v 承载 `schema_version`/`built_at`/`period_unit`/镜像四数/`identity_state`/`outcome_status` 等；`v NOT NULL`，因此「无此属性」= **不写该键**（如无时间轴则不写 `period_unit`，另记 `period_unit_missing_reason`），不许写空串或 `'NULL'` 字符串——那会让镜像门拿 `''` 和 `None` 比对。
+
+## 10. 全局词典库 DDL（`{RAW}\Family\dict.db`，standard v1）
+
+全局词典库不是家族库/子库的 build 输入；`mkschema.py` 把它编译进 `schema.sql` 的 `-- @section dict` 段（位于 family 段之前），`newdb.py` / `mkdict.py` 只切 family 与 project 两段。`dict` 保留原 14 列并追加 standard v1 的 7 列（共 21 列）；`item_alias` … `ref_range` 8 张表给提取流水线用，**CJK 只允许出现在这 8 张提取相关表**（alias/pattern/enum source/fixture text），业务值保持 ASCII。`extract_rule` / `extract_fixture` / `extract_override` 只建表、本批不预填；没有来源支撑的换算因子/参考区间一律 NULL + 原因，不许编造数字。
+
+```sql
+CREATE TABLE dict(
+  scope        TEXT NOT NULL,       -- 'family' | 'proj:<slug>' | 'stage'
+  table_name   TEXT NOT NULL,
+  column_name  TEXT NOT NULL,
+  role         TEXT NOT NULL,       -- key|phi|quasi|outcome|feature|covariate|derived|text|aux|skeleton
+  dtype        TEXT,                -- int|real|text|date|enum|bool（按值推断）
+  aliases      TEXT,                -- 合并进本列的全部源表头，'|' 分隔
+  unit         TEXT,
+  unit_si      TEXT,                -- standard v1 SI 单位（ASCII）
+  enum_values  TEXT,
+  canonical_id TEXT,                -- standard v1 canonical id（如 lab.hgb）
+  source       TEXT,
+  missing_rule TEXT,
+  description  TEXT,
+  added_on     TEXT NOT NULL,
+  cluster      TEXT,                -- id_time|demog|history|lab_heme|lab_coag|lab_biochem|lab_tumor|path|scale|outcome|derived|imaging
+  full_name_en TEXT,                -- abbreviation -> English full name（D88/D89 authority）
+  decimals     INTEGER,             -- 0-2；整数 analytes/scales 0
+  unit_old     TEXT,                -- 换算前源单位
+  conversion   TEXT,                -- 换算公式/因子；assay-dependent 走 review，不许静默换算
+  conversion_source TEXT,           -- 换算规则来源
+  status       TEXT NOT NULL DEFAULT 'active', -- active | proposed | pending
+  PRIMARY KEY (scope, table_name, column_name)
+);
+
+CREATE TABLE item_alias (
+  canonical_id TEXT NOT NULL,
+  alias_norm TEXT NOT NULL,
+  lang TEXT,
+  alias_kind TEXT,
+  priority INTEGER NOT NULL DEFAULT 100,
+  source TEXT,
+  PRIMARY KEY (alias_norm, canonical_id)
+);
+
+CREATE TABLE enum_set (
+  enum_id TEXT PRIMARY KEY,
+  "values" TEXT NOT NULL,          -- e.g. Male|Female|Missing（values 是 SQLite 关键字，必须引号）
+  max_levels INTEGER,
+  missing_label TEXT DEFAULT 'Missing',
+  description TEXT
+);
+
+CREATE TABLE enum_map (
+  enum_id TEXT NOT NULL,
+  src_value_norm TEXT NOT NULL,
+  norm_value TEXT NOT NULL,
+  match_kind TEXT NOT NULL DEFAULT 'exact' CHECK (match_kind IN ('exact','prefix','regex')),
+  priority INTEGER NOT NULL DEFAULT 100,
+  review INTEGER NOT NULL DEFAULT 0,
+  active INTEGER NOT NULL DEFAULT 1,
+  notes TEXT,
+  PRIMARY KEY (enum_id, src_value_norm)
+);
+
+CREATE TABLE unit_conversion (
+  item_id TEXT NOT NULL,
+  from_unit TEXT NOT NULL,
+  to_unit TEXT NOT NULL,
+  factor TEXT,
+  offset TEXT NOT NULL DEFAULT '0',
+  exact INTEGER NOT NULL DEFAULT 1,
+  blocked_reason TEXT,
+  source TEXT,
+  notes TEXT,
+  PRIMARY KEY (item_id, from_unit, to_unit)
+);
+
+CREATE TABLE extract_rule (
+  rule_id TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  canonical_id TEXT NOT NULL,
+  field_kind TEXT NOT NULL CHECK (field_kind IN ('num','enum','code','text')),
+  priority INTEGER NOT NULL DEFAULT 100,
+  match_mode TEXT NOT NULL DEFAULT 'first' CHECK (match_mode IN ('first','all')),
+  pattern TEXT NOT NULL,
+  flags TEXT NOT NULL DEFAULT '',
+  unit_default TEXT,
+  require_unit INTEGER NOT NULL DEFAULT 0,
+  enum_id TEXT,
+  allow_range INTEGER NOT NULL DEFAULT 0,
+  label_value TEXT,
+  context_guard TEXT,
+  review_when TEXT,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('draft','active','retired')),
+  source TEXT,
+  notes TEXT,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (rule_id, version)
+);
+CREATE UNIQUE INDEX ux_rule_active ON extract_rule(rule_id) WHERE status='active';
+
+CREATE TABLE extract_fixture (
+  rule_id TEXT NOT NULL,
+  rule_version INTEGER NOT NULL,
+  fixture_no INTEGER NOT NULL,
+  polarity TEXT NOT NULL CHECK (polarity IN ('pos','neg')),
+  text TEXT NOT NULL,
+  expected_value TEXT,
+  expected_unit TEXT,
+  expect_hit INTEGER NOT NULL DEFAULT 1,
+  note TEXT,
+  PRIMARY KEY (rule_id, rule_version, fixture_no)
+);
+
+CREATE TABLE extract_override (
+  scope TEXT NOT NULL,
+  canonical_id TEXT NOT NULL,
+  rule_id TEXT NOT NULL DEFAULT '*',
+  target_table TEXT,
+  target_column TEXT,
+  decimals INTEGER,
+  unit_si TEXT,
+  enum_id TEXT,
+  plausible_low REAL,
+  plausible_high REAL,
+  match_mode TEXT,
+  disabled INTEGER NOT NULL DEFAULT 0,
+  note TEXT,
+  added_on TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (scope, canonical_id, rule_id)
+);
+
+CREATE TABLE ref_range (
+  ref_id INTEGER PRIMARY KEY AUTOINCREMENT,
+  canonical_id TEXT NOT NULL,
+  source_record_id TEXT,
+  context TEXT,
+  condition TEXT,
+  sex TEXT,
+  age_band TEXT,
+  population TEXT,
+  specimen TEXT,
+  unit_si TEXT,
+  ref_low REAL,
+  ref_high REAL,
+  source_tier TEXT,
+  source_path_or_cite TEXT,
+  source_locus TEXT,
+  confidence TEXT,
+  notes TEXT
+);
+```

@@ -1,8 +1,153 @@
 -- schema.sql — 由 schema-v1.md 反编译生成，不要手改。
 -- 生成器：tools/db-library/db5t/mkschema.py
 -- source: schema-v1.md
--- source_sha256: aa4f12581e1dc81d34ab6d63c3b3e080a52aa2798337c4e430570bc2df6aa629
--- 用法：newdb.py 按 @section 标记切分，家族库段落已剔除 dict 表（契 3）。
+-- source_sha256: e1e24329b92baf8cc0eb10a459cc258bae35dd2dca4d0df844cabfc1f03a4fb0
+-- 用法：newdb.py 按 @section 标记切分，家族库段落已剔除 dict 表（契 3）；全局词典为可选的 @section dict（不参与 newdb 建库）。
+-- @section dict
+CREATE TABLE dict(
+  scope        TEXT NOT NULL,       -- 'family' | 'proj:<slug>' | 'stage'
+  table_name   TEXT NOT NULL,
+  column_name  TEXT NOT NULL,
+  role         TEXT NOT NULL,       -- key|phi|quasi|outcome|feature|covariate|derived|text|aux|skeleton
+  dtype        TEXT,                -- int|real|text|date|enum|bool（按值推断）
+  aliases      TEXT,                -- 合并进本列的全部源表头，'|' 分隔
+  unit         TEXT,
+  unit_si      TEXT,                -- standard v1 SI 单位（ASCII）
+  enum_values  TEXT,
+  canonical_id TEXT,                -- standard v1 canonical id（如 lab.hgb）
+  source       TEXT,
+  missing_rule TEXT,
+  description  TEXT,
+  added_on     TEXT NOT NULL,
+  cluster      TEXT,                -- id_time|demog|history|lab_heme|lab_coag|lab_biochem|lab_tumor|path|scale|outcome|derived|imaging
+  full_name_en TEXT,                -- abbreviation -> English full name（D88/D89 authority）
+  decimals     INTEGER,             -- 0-2；整数 analytes/scales 0
+  unit_old     TEXT,                -- 换算前源单位
+  conversion   TEXT,                -- 换算公式/因子；assay-dependent 走 review，不许静默换算
+  conversion_source TEXT,           -- 换算规则来源
+  status       TEXT NOT NULL DEFAULT 'active', -- active | proposed | pending
+  PRIMARY KEY (scope, table_name, column_name)
+);
+
+CREATE TABLE item_alias (
+  canonical_id TEXT NOT NULL,
+  alias_norm TEXT NOT NULL,
+  lang TEXT,
+  alias_kind TEXT,
+  priority INTEGER NOT NULL DEFAULT 100,
+  source TEXT,
+  PRIMARY KEY (alias_norm, canonical_id)
+);
+
+CREATE TABLE enum_set (
+  enum_id TEXT PRIMARY KEY,
+  "values" TEXT NOT NULL,          -- e.g. Male|Female|Missing（values 是 SQLite 关键字，必须引号）
+  max_levels INTEGER,
+  missing_label TEXT DEFAULT 'Missing',
+  description TEXT
+);
+
+CREATE TABLE enum_map (
+  enum_id TEXT NOT NULL,
+  src_value_norm TEXT NOT NULL,
+  norm_value TEXT NOT NULL,
+  match_kind TEXT NOT NULL DEFAULT 'exact' CHECK (match_kind IN ('exact','prefix','regex')),
+  priority INTEGER NOT NULL DEFAULT 100,
+  review INTEGER NOT NULL DEFAULT 0,
+  active INTEGER NOT NULL DEFAULT 1,
+  notes TEXT,
+  PRIMARY KEY (enum_id, src_value_norm)
+);
+
+CREATE TABLE unit_conversion (
+  item_id TEXT NOT NULL,
+  from_unit TEXT NOT NULL,
+  to_unit TEXT NOT NULL,
+  factor TEXT,
+  offset TEXT NOT NULL DEFAULT '0',
+  exact INTEGER NOT NULL DEFAULT 1,
+  blocked_reason TEXT,
+  source TEXT,
+  notes TEXT,
+  PRIMARY KEY (item_id, from_unit, to_unit)
+);
+
+CREATE TABLE extract_rule (
+  rule_id TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  canonical_id TEXT NOT NULL,
+  field_kind TEXT NOT NULL CHECK (field_kind IN ('num','enum','code','text')),
+  priority INTEGER NOT NULL DEFAULT 100,
+  match_mode TEXT NOT NULL DEFAULT 'first' CHECK (match_mode IN ('first','all')),
+  pattern TEXT NOT NULL,
+  flags TEXT NOT NULL DEFAULT '',
+  unit_default TEXT,
+  require_unit INTEGER NOT NULL DEFAULT 0,
+  enum_id TEXT,
+  allow_range INTEGER NOT NULL DEFAULT 0,
+  label_value TEXT,
+  context_guard TEXT,
+  review_when TEXT,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('draft','active','retired')),
+  source TEXT,
+  notes TEXT,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (rule_id, version)
+);
+CREATE UNIQUE INDEX ux_rule_active ON extract_rule(rule_id) WHERE status='active';
+
+CREATE TABLE extract_fixture (
+  rule_id TEXT NOT NULL,
+  rule_version INTEGER NOT NULL,
+  fixture_no INTEGER NOT NULL,
+  polarity TEXT NOT NULL CHECK (polarity IN ('pos','neg')),
+  text TEXT NOT NULL,
+  expected_value TEXT,
+  expected_unit TEXT,
+  expect_hit INTEGER NOT NULL DEFAULT 1,
+  note TEXT,
+  PRIMARY KEY (rule_id, rule_version, fixture_no)
+);
+
+CREATE TABLE extract_override (
+  scope TEXT NOT NULL,
+  canonical_id TEXT NOT NULL,
+  rule_id TEXT NOT NULL DEFAULT '*',
+  target_table TEXT,
+  target_column TEXT,
+  decimals INTEGER,
+  unit_si TEXT,
+  enum_id TEXT,
+  plausible_low REAL,
+  plausible_high REAL,
+  match_mode TEXT,
+  disabled INTEGER NOT NULL DEFAULT 0,
+  note TEXT,
+  added_on TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (scope, canonical_id, rule_id)
+);
+
+CREATE TABLE ref_range (
+  ref_id INTEGER PRIMARY KEY AUTOINCREMENT,
+  canonical_id TEXT NOT NULL,
+  source_record_id TEXT,
+  context TEXT,
+  condition TEXT,
+  sex TEXT,
+  age_band TEXT,
+  population TEXT,
+  specimen TEXT,
+  unit_si TEXT,
+  ref_low REAL,
+  ref_high REAL,
+  source_tier TEXT,
+  source_path_or_cite TEXT,
+  source_locus TEXT,
+  confidence TEXT,
+  notes TEXT
+);
+
 -- @section family
 PRAGMA journal_mode=WAL;
 PRAGMA foreign_keys=ON;
@@ -54,8 +199,7 @@ CREATE TABLE id_number(
 );
 CREATE INDEX ix_idnum_value ON id_number(value);
 
--- （dict 表已剔除：契 3 目标态家族库不留 dict，词典读 Family\dict.db）
--- 约束：role='phi' 只允许 scope='family'
+-- （dict 表已迁至全局词典库 {RAW}\Family\dict.db；21 列 DDL 见 §10）
 
 CREATE TABLE ref_project(           -- 家族库登记子库，跨库校验的清单来源
   slug        TEXT PRIMARY KEY,
