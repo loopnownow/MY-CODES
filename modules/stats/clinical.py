@@ -1144,6 +1144,31 @@ def _is_separated_uni_row(row: pd.Series) -> bool:
     return False
 
 
+def _reader_comparator_cols() -> set:
+    """阅片 / 对照列：只作 ROC / NRI / DCA 与阅片一致性，不进临床模型。
+
+    阅片列（READER_COLS）与当轮对照列（READER_COMPARE_COL）是模型的评价对象，
+    不是预测因子。此前只靠 VIF 阈值偶然剔除——多列阅片（Reader1/Reader2 各
+    before/after）时互相共线，VIF 会只剔掉其中几列，残留的一列便进了 Clinical 模型。
+    """
+    cols = {
+        str(c).strip()
+        for c in (getattr(cfg, "READER_COLS", None) or [])
+        if str(c).strip()
+    }
+    rc = str(getattr(cfg, "READER_COMPARE_COL", "") or "").strip()
+    if rc:
+        cols.add(rc)
+    return cols
+
+
+def _drop_reader_candidates(candidates, reader_cols) -> tuple[list, list]:
+    """把阅片 / 对照列从临床候选池里摘掉，返回 ``(保留, 剔除)``。"""
+    keep = [c for c in (candidates or []) if c not in (reader_cols or set())]
+    drop = [c for c in (candidates or []) if c in (reader_cols or set())]
+    return keep, drop
+
+
 def _candidates_from_univariate(
     uni_df: pd.DataFrame,
     clin: pd.DataFrame,
@@ -1552,6 +1577,14 @@ def select_clinical(clin: pd.DataFrame, y_group: np.ndarray, group: pd.Series,
     candidates = _candidates_from_univariate(
         uni_df, clin, p_threshold, skip_and_rm,
     )
+    candidates, _reader_dropped = _drop_reader_candidates(
+        candidates, _reader_comparator_cols(),
+    )
+    if _reader_dropped:
+        print(
+            "  Reader / comparator cols kept out of the clinical model "
+            f"(ROC/NRI/DCA only): {', '.join(_reader_dropped)}"
+        )
     print(
         f"  Candidate pool (univariate p < {p_threshold:g}, informational): "
         f"{', '.join(candidates) or '（无）'}"

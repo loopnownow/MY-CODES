@@ -457,7 +457,7 @@ HINTS: dict[str, str] = {
     "SAVE_TABLES": "关=只出结果页，不落表文件（默认）。开=把结果页里的每张表另存为 Tables{子项目}.xlsx，一表一 sheet。不影响 HTML、队列和建模。",
     "DO_UNI_LOGISTIC_TABLE": "关=结果不写 Univariate Logistic。不改入模变量和筛选。",
     "DO_MV_LOGISTIC_TABLE": "关=结果不写 Multivariate Logistic。不改入模变量和筛选。",
-    "DO_ADVANCED": "关=不做 DAG、SHAP 和中介。VIF 阈值与 Bootstrap 次数在「开关」。",
+    "DO_ADVANCED": "关=不做 DAG 和中介；SHAP 由「组学 / LASSO」行的 SHAP 开关单独控制。VIF 阈值与 Bootstrap 次数在「开关」。",
     "DO_LASSO": "关=不跑 LASSO。未指定组学表时本来就跳过。组学 / Logistic 打开时本趟也不跑 LASSO。",
     "DO_RAD_LOGISTIC": "开=用逻辑回归筛选组学并生成 RadScore，本趟不跑 LASSO。界值用本模块的单因素 p、多因素 p；VIF 排除阈值在「开关」。不重筛。验证模式跟随内部验证、亚组验证、外部验证。",
     "RAD_LOGIT_UNI_P": "组学单因素进入多因素候选池的 α。未开 FDR/FWER 时用原始 p < α；开了则用对应校正 p < α（两者都开时 AND）。完全分离不进入；VIF ≥「开关」页的排除阈值逐个剔除（最大者先出）。",

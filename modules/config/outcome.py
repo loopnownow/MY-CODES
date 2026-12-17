@@ -353,6 +353,17 @@ def inherited_nri_old_is_explicit(items) -> bool:
     return bool(toks) and toks not in (["clinical"], ["clin"])
 
 
+def inherited_nri_new_is_explicit(items) -> bool:
+    """公共页已指定的新模型（不是空、也不是默认 combined）在结局「用默认」时保留。
+
+    与 ``inherited_nri_old_is_explicit`` 对称：结局带 OUTCOME_READER_COMPARE 时会把
+    新模型默认改写成 combined；这一改写不得覆盖公共页显式写下的新模型
+    （例如 Reader_without_nomo → Reader_with_nomo 的阅片对照）。
+    """
+    toks = [str(x).strip().lower() for x in (items or []) if str(x).strip()]
+    return bool(toks) and toks != ["combined"]
+
+
 def set_outcome(outcome: str, out_dir_base: str | None = None) -> None:
     """切换当前分析结局并同步输出目录（多结局项目）。
 
@@ -474,7 +485,8 @@ def set_outcome(outcome: str, out_dir_base: str | None = None) -> None:
         inherited_old = list(getattr(S, "NRI_MODEL_OLD", None) or [])
         if "NRI_MODEL_OLD" not in ov and not inherited_nri_old_is_explicit(inherited_old):
             _pub("NRI_MODEL_OLD", list(nri_old))
-        if "NRI_MODEL_NEW" not in ov:
+        inherited_new = list(getattr(S, "NRI_MODEL_NEW", None) or [])
+        if "NRI_MODEL_NEW" not in ov and not inherited_nri_new_is_explicit(inherited_new):
             _pub("NRI_MODEL_NEW", list(nri_new))
 
     def _repl(obj):
