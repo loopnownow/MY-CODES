@@ -120,3 +120,56 @@ def test_page_width_grows_with_content_and_warns_above_max():
     }
     geometry = layout.build(spec_mod.normalize(wide))
     assert geometry["page_cm"][0] >= spec_mod.TARGET_WIDTH_CM
+
+
+def test_published_a_keeps_the_cohort_row_below_the_criteria_column():
+    """有筛选列、无 included/arms 时队列行排在筛选列下方（不再与 criteria 框同排相压）。"""
+    raw = {
+        "screened": "458 patients screened (January 2020 to December 2024)",
+        "inclusion": ["Histologically confirmed carcinoma"],
+        "exclusion": [{"reason": "Incomplete imaging", "n": 20}],
+        "analyzed": "438 patients analyzed",
+        "splits": [{"label": "Training Cohort", "n": 300},
+                   {"label": "Validation Cohort", "n": 138}],
+    }
+    geometry = layout.build(spec_mod.normalize(raw))
+    assert layout.box_overlaps(geometry["boxes"]) == []
+    criteria_bottom = max(
+        box["y"] + box["h"] for box in geometry["boxes"]
+        if box["id"] in ("inclusion", "exclusion")
+    )
+    cohort_top = min(
+        box["y"] for box in geometry["boxes"] if box["id"].startswith("cohort-")
+    )
+    assert cohort_top > criteria_bottom
+
+
+def test_overlap_guard_is_fail_closed():
+    """几何层自检：真重叠抛 OverlapError，贴边不算（tol = 1e-3 in）。"""
+    boxes = [
+        {"id": "a", "x": 0.0, "y": 0.0, "w": 1.0, "h": 1.0},
+        {"id": "b", "x": 0.5, "y": 0.5, "w": 1.0, "h": 1.0},
+        {"id": "c", "x": 3.0, "y": 3.0, "w": 1.0, "h": 1.0},
+    ]
+    assert layout.box_overlaps(boxes) == [("a", "b", pytest.approx(0.25))]
+    with pytest.raises(layout.OverlapError, match="a x b"):
+        layout.assert_no_overlap(boxes, "layout")
+    layout.assert_no_overlap([
+        {"id": "a", "x": 0.0, "y": 0.0, "w": 1.0, "h": 1.0},
+        {"id": "b", "x": 1.0, "y": 0.0, "w": 1.0, "h": 1.0},
+    ])
+
+
+def test_included_text_keeps_explicit_newlines():
+    raw = {
+        "screened": "290 patients screened",
+        "included": {
+            "text": "Patients included\n127 dedifferentiated vs\n132 well-differentiated",
+            "n": 259,
+        },
+    }
+    geometry = layout.build(spec_mod.normalize(raw))
+    box = next(item for item in geometry["boxes"] if item["id"] == "included")
+    assert box["lines"] == [
+        "Patients included", "127 dedifferentiated vs", "132 well-differentiated", "n=259",
+    ]

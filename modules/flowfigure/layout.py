@@ -5,6 +5,11 @@
 downsample -> cohorts（与臂同数同 n 且无降采样的臂不重复画队列）-> external（虚线
 挂到方法行首格/训练队列）-> pipeline steps（横排，超宽折行）-> 结束（不再画 analyzed）。
 
+筛选列（inclusion/exclusion）画在右侧，但它同样会推进竖直游标：有筛选列、无 included/arms
+时，队列行排在 exclusion 框**下方**，不再与 criteria 框同排相压。
+``build`` 收尾做框体重叠自检（fail-closed）：任意两框重叠超过 ``OVERLAP_TOL_IN`` 即抛
+:class:`OverlapError`，调用方不得落盘。
+
 geometry::
 
     {
@@ -39,12 +44,48 @@ COHORT_GAP = 0.22
 ROW_GAP = 0.20
 STEP_GAP = 0.22
 STEM_MIN = 0.70
+OVERLAP_TOL_IN = 1e-3  # 0.025 mm：真重叠才算冲突，贴边不算
 PAGE_TARGET_IN = spec_mod.TARGET_WIDTH_CM / spec_mod.CM_PER_INCH
 PAGE_MAX_CM = spec_mod.MAX_WIDTH_CM
 PAGE_MARGIN_IN = spec_mod.MARGIN_IN
 CHAIN_MAX_IN = PAGE_TARGET_IN - 2 * PAGE_MARGIN_IN
 
 _N_EQ = re.compile(r"\bn\s*=\s*(\d+)\b", re.I)
+
+
+class OverlapError(ValueError):
+    """框体重叠：几何层 fail-closed，调用方不得落盘。"""
+
+
+def box_overlaps(boxes: list[dict], tol: float = OVERLAP_TOL_IN) -> list[tuple[str, str, float]]:
+    """两两相交的框体：``(id_a, id_b, 重叠面积 in²)``，按面积从大到小。"""
+    found: list[tuple[str, str, float]] = []
+    for index, left in enumerate(boxes):
+        for right in boxes[index + 1:]:
+            width = min(left["x"] + left["w"], right["x"] + right["w"]) - max(
+                left["x"], right["x"],
+            )
+            height = min(left["y"] + left["h"], right["y"] + right["h"]) - max(
+                left["y"], right["y"],
+            )
+            if width > tol and height > tol:
+                found.append((str(left["id"]), str(right["id"]), width * height))
+    found.sort(key=lambda item: -item[2])
+    return found
+
+
+def assert_no_overlap(boxes: list[dict], context: str = "",
+                      tol: float = OVERLAP_TOL_IN) -> None:
+    """重叠即抛 :class:`OverlapError`（最多列出三对，带面积）。"""
+    hits = box_overlaps(boxes, tol)
+    if not hits:
+        return
+    detail = "; ".join(f"{a} x {b} = {area:.3f} in^2" for a, b, area in hits[:3])
+    where = f"{context}: " if context else ""
+    raise OverlapError(
+        f"{where}box overlap: {detail} ({len(hits)} pair(s)). "
+        "Fix the spec/layout; do not ship overlapping boxes."
+    )
 
 
 def _font() -> str:
@@ -264,6 +305,7 @@ class _Geo:
 
     def finish(self, layout: str) -> dict:
         page_w, page_h, scale = self.fit_page()
+        assert_no_overlap(self.boxes, str(layout or ""))
         return {
             "layout": layout,
             "page_in": [page_w, page_h],
@@ -355,9 +397,11 @@ def build(canonical: dict) -> dict:
         stem_end = max(cursor, y + 0.70) + 0.15
         g.line((spine, y), (spine, stem_end))
         y = stem_end
+        last_bottom = max(last_bottom, stem_end)
     else:
         g.line((spine, y), (spine, y + STEM_MIN))
         y += STEM_MIN
+        last_bottom = max(last_bottom, y)
 
     # 3 included（可选）
     included = canonical.get("included") or {}
@@ -367,7 +411,7 @@ def build(canonical: dict) -> dict:
     if inc_text or inc_n is not None:
         lines = []
         if inc_text:
-            lines.extend(_wrap(inc_text, 40).split("\n"))
+            lines.extend(_wrap_block(inc_text, 40).split("\n"))
         else:
             lines.append("Patients included")
         if inc_n is not None:
