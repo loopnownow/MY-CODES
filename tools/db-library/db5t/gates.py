@@ -2602,6 +2602,103 @@ def d106_table_shards(projs):
 d100_table_shards = d106_table_shards
 
 
+# ---- D107（规则仓 db-gates-data.md）：入库行序冻结（report-only；--strict 转 P1）----
+ROW_ORDER_PREFIX = 'row_order.'
+ROW_ORDER_DEFAULT_TABLES = ('clin', 'person')
+
+
+def _row_order_key_cols(con, table):
+    """按 pragma 的 pk 序号取主键列；无主键返回 []。"""
+    info = con.execute(f'pragma table_info("{table}")').fetchall()
+    return [r[1] for r in sorted((r for r in info if r[5]), key=lambda r: r[5])]
+
+
+def _row_order_seq(con, table, cols):
+    """当前 rowid 序的主键序列（None 归一成空串，与基线 JSON 可比）。"""
+    q = 'SELECT ' + ', '.join('"' + c.replace('"', '""') + '"' for c in cols)
+    q += f' FROM "{table}" ORDER BY rowid'
+    return [['' if v is None else str(v) for v in row] for row in con.execute(q)]
+
+
+def d107_row_order(projs):
+    """D107: ingest row order is frozen; only a preserved prefix + tail append is allowed.
+
+    Baseline: meta key `row_order.<table>` = JSON {"keys": [...], "n": int,
+    "seq": [[...], ...]}, recorded by row_order.py at ingest or after an
+    owner-named re-sort. A sub-library with no baseline for a default table
+    (clin / person) is reported as unregistered (info only, not a violation).
+    """
+    out = []
+    n_bad = 0
+    n_unreg = 0
+    for slug, db in projs:
+        dbp = pathlib.Path(db)
+        if not dbp.exists():
+            continue
+        c = sqlite3.connect(f'file:{dbp}?mode=ro', uri=True)
+        try:
+            tables = {r[0] for r in c.execute(
+                "select name from sqlite_master where type='table'")}
+            try:
+                meta = dict(c.execute('select k, v from meta'))
+            except sqlite3.Error:
+                meta = {}
+            baselines = {k[len(ROW_ORDER_PREFIX):]: v for k, v in meta.items()
+                         if k.startswith(ROW_ORDER_PREFIX)}
+            for t in ROW_ORDER_DEFAULT_TABLES:
+                if t in tables and t not in baselines:
+                    n_unreg += 1
+                    out.append(f'  · {slug}.{t} 未登记入库行序基线（不判级；'
+                               f'入库/重排后用 row_order.py 记 meta.{ROW_ORDER_PREFIX}{t}）')
+            for table, raw in sorted(baselines.items()):
+                if table not in tables:
+                    n_bad += 1
+                    out.append(f'  {_P1} {slug}: 基线 {ROW_ORDER_PREFIX}{table} 指向的表不存在')
+                    continue
+                try:
+                    base = json.loads(raw)
+                    bkeys = [str(x) for x in base['keys']]
+                    bseq = [[('' if v is None else str(v)) for v in row]
+                            for row in base['seq']]
+                except (ValueError, TypeError, KeyError) as e:
+                    n_bad += 1
+                    out.append(f'  {_P1} {slug}.{table}: 行序基线不可读（{e}）')
+                    continue
+                keys = _row_order_key_cols(c, table)
+                if not keys:
+                    n_bad += 1
+                    out.append(f'  {_P1} {slug}.{table}: 行序基线存在但表无主键列，无法比对')
+                    continue
+                if keys != bkeys:
+                    n_bad += 1
+                    out.append(f'  {_P1} {slug}.{table}: 主键列与基线不一致（现 {keys} / 基线 {bkeys}）')
+                    continue
+                if not bseq:
+                    n_unreg += 1
+                    out.append(f'  · {slug}.{table} 行序基线为空（n=0），不设防')
+                    continue
+                if base.get('n') != len(bseq):
+                    n_bad += 1
+                    out.append(f'  {_P1} {slug}.{table}: 行序基线自相矛盾（n={base.get("n")} vs seq {len(bseq)}）')
+                    continue
+                cur = _row_order_seq(c, table, keys)
+                if cur[:len(bseq)] == bseq:
+                    out.append(f'  · {slug}.{table} 行序：基线 {len(bseq)} 行 / 当前 {len(cur)} 行，'
+                               '前缀保持（只允许尾部追加）')
+                else:
+                    n_bad += 1
+                    i = next((i for i, (a, b) in enumerate(zip(cur, bseq)) if a != b),
+                             min(len(cur), len(bseq)))
+                    out.append(f'  {_P1} {slug}.{table}: 入库行序被改动（基线 {len(bseq)} 行 / '
+                               f'当前 {len(cur)} 行，前缀在位置 {i} 不一致）；'
+                               '只允许「同前缀 + 尾部追加」')
+        finally:
+            c.close()
+    if n_bad == 0 and n_unreg == 0:
+        out.append('  · 已登记基线均满足前缀保持（同前缀 + 尾部追加）')
+    return out, n_bad, n_unreg
+
+
 def _gate_iter_pairs(items):
     """Normalise one path / a list of paths / (label, path) pairs."""
     if items is None:
@@ -3367,6 +3464,11 @@ def main():
     out.extend(_l100)
     if _n100:
         all_rows.append((f'family:{FAM}', 'src', 'D106', _n100))
+    _l107, _n107, _u107 = d107_row_order(PROJ)
+    out.append(f'\n== D107 入库行序冻结（{_mode}）：{_n107} 项违规；未登记基线 {_u107} 表')
+    out.extend(_l107)
+    if STRICT and _n107:
+        all_rows.append((f'family:{FAM}', 'clin', 'D107', _n107))
     # 只报数：零引用行可能是「数据只在 excluded_sheets 里」的正常留痕，判级交人工定性。
     d63, b63 = d63_uid_segments()
     out.append(f'\n== D63 三段 uid 映射（0 human / 8 animal / 9 占位）：{b63} 条')
