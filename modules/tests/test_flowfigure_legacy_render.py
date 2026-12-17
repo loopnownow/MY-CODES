@@ -66,12 +66,15 @@ def test_expanded_spec_renders_all_nodes(tmp_path):
     assert "cohort-1" not in ids  # Test set 与 Test Cohort 同 n，去重
     assert "analyzed" not in ids
     assert not any(label["id"] == "analyzed" for label in geometry["labels"])
+    assert layout.box_overlaps(geometry["boxes"]) == []
 
 
 def test_published_spec_renders_criteria_and_cohorts(tmp_path):
     _canonical, geometry = _render(PUBLISHED, tmp_path / "published.png")
     ids = {box["id"] for box in geometry["boxes"]}
     assert {"screened", "inclusion", "exclusion", "cohort-0", "cohort-1"} <= ids
+    # t20261217: 队列行必须落在筛选列下方，否则 Validation/Test 队列框会压住 Inclusion 框
+    assert layout.box_overlaps(geometry["boxes"]) == []
 
 
 def test_study_spec_renders_pipeline_steps(tmp_path):
@@ -80,6 +83,7 @@ def test_study_spec_renders_pipeline_steps(tmp_path):
     assert {"screened", "inclusion", "exclusion", "included"} <= ids
     assert {"balance", "model-clinical", "model-radiomics", "explain-dag"} <= ids
     assert any(box_id.startswith("step-") for box_id in ids)
+    assert layout.box_overlaps(geometry["boxes"]) == []
 
 
 def test_rendered_png_is_white_background_and_reasonable_size(tmp_path):
