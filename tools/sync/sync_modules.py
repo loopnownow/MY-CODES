@@ -30,7 +30,7 @@ GROK_ROOT = grok_root(STATS_ROOT / "modules")  # 阶段根父目录；不由 STA
 # Projects live in stage folders under GROK_ROOT (canonical names from
 # modules/console/paths.py; legacy in-review dirs stay readable, t1817u).
 STAGE_NAMES = (
-    "drafting", "pre-submit", "reviewing", "accepted",
+    "drafting", "pre-submit", "reviewing",
 )
 _rad = os.environ.get("ZERAD_ROOT") or os.environ.get("ORAD_ROOT")
 RAD_ROOTS = [Path(_rad)] if _rad else stage_root_dirs(GROK_ROOT, include_drafting=True)

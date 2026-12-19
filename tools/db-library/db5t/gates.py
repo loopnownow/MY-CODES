@@ -2046,7 +2046,7 @@ def d92_clean_residue(projs):
 
 # ---- D93–D99（规则仓 db-gates.md / db-build-contract.md）----
 # D95 / D96 / D98：机器化，但**默认 report-only**；只有 `--strict` 或 DB5T_GATES_STRICT=1
-#   才写 '!! P1' 并计入 all_rows（改 ok）。理由：存量盘面还没有 Family\dict.db（D95 必红）、
+#   才写 '!! P1' 并计入 all_rows（改 ok）。理由：存量盘面当时还没有 Family\dict.db（已退役路径，今 {RAW}\dict.db；D95 必红）、
 #   56/80 库 Σmerged_n≠Σsrc.rows（D96）、18 万格业务值非 ASCII（D98）——这三条是历史事实，
 #   不靠改数据清得掉。翻牌时机见规则仓 db-gates.md「过渡期」。
 # D93 / D94 / D97 / D99：任何模式都 report-only——只出说明或计数，不写 '!!'、不进 all_rows。
@@ -2231,7 +2231,7 @@ def d94_qc_codes(*_a, **_k):
 def d95_dict_contract(dict_db, fam_db, projs):
     """D95（默认 report-only；--strict 转 P1）：物理列（除 meta / dict）须在全局 dict.db 有行；dtype 与存储域不矛盾。
 
-    读 `{RAW}\\Family\\dict.db`（路径由 DB5T_DICT / paths.DICT 解析）。
+    读 `{RAW}\\dict.db`（路径由 DB5T_DICT / paths.DICT 解析）。
     scope 解析顺序 proj:<slug> → family → stage（契 3）。缺全局库不回退家族 dict。
     """
     out, n = [], 0

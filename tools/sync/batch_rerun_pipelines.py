@@ -29,7 +29,7 @@ _IMPORT = STATS_ROOT  # import root of the modules package
 # Canonical stage folders from MY-CODES/modules/console/paths.py; legacy
 # in-review dirs remain readable (t1817u).
 STAGE_NAMES = (
-    "drafting", "pre-submit", "reviewing", "accepted",
+    "drafting", "pre-submit", "reviewing",
 )
 _rad = os.environ.get("ZERAD_ROOT") or os.environ.get("ORAD_ROOT")
 STAGE_ROOTS = [Path(_rad)] if _rad else stage_root_dirs(GROK_ROOT, include_drafting=True)

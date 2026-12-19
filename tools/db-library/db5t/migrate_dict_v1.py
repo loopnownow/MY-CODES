@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""migrate_dict_v1.py — 全局词典库（Family\\dict.db）standard v1 迁移。
+"""migrate_dict_v1.py — 全局词典库（dict.db）standard v1 迁移。
 
 用法：
   python -B tools/db-library/db5t/migrate_dict_v1.py            # 默认 dry-run（内存副本演练，不写库）
@@ -1059,7 +1059,7 @@ def main(argv=None) -> int:
         description='全局 dict.db standard v1 迁移（默认 dry-run；--apply 写库）')
     ap.add_argument('--apply', action='store_true', help='提交事务（默认只演练）')
     ap.add_argument('--db', type=pathlib.Path, default=paths.DICT,
-                    help='全局 dict.db（默认 DB5T_DICT / {RAW}\\Family\\dict.db）')
+                    help='全局 dict.db（默认 DB5T_DICT / {RAW}\\dict.db）')
     ap.add_argument('--backup', type=pathlib.Path,
                     default=paths.RAW / '_lab' / 'db-runtime' / 'db5t' /
                     'snapshots' / '20261216' / 'dict.db')

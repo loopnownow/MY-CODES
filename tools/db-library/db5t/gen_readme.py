@@ -94,7 +94,7 @@ def write_family(fam):
         '',
         '## 库角色',
         '- 家族库：身份（`id`/`id_number`）的唯一落点，**PHI 只允许出现在 `id` 表**。'
-        '字典已升全局 `_DataBase\\Family\\dict.db`（2026-11-28），本库不含 `dict`。',
+        '字典已升全局 `_DataBase\\dict.db`（2026-11-28；`Family` 容器层已退役），本库不含 `dict`。',
         f'- 生成时间 {m.get("built_at", "未记录")}；建库脚本与派生物在 `{{RAW}}\\_lab\\db-runtime\\`，库内不留 `_work`。',
     ]
     if m.get('no_data') == '1':
