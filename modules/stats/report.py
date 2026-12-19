@@ -1603,10 +1603,12 @@ def _table1_train_test_section(res_train, res_test, data=None) -> str:
     )
 
 
-def _nomogram_calibration_html(out_dir: str) -> str:
+def _nomogram_calibration_html(out_dir: str, include_calibration: bool = True) -> str:
     """列线图与校准图各出一张：DO_NOMOGRAM 管 panel_nomogram，DO_CALIBRATION 管 panel_calibration。
 
     两图不再拼成一张，也不带 A/B 角标；遗留 panel 不覆盖开关。
+    外验模式传 include_calibration=False：校准图已并入页末合图，但
+    train | test 的 Hosmer-Lemeshow 表仍留在本节。
     """
     do_nomo = bool(getattr(cfg, "DO_NOMOGRAM", False))
     do_cal = bool(getattr(cfg, "DO_CALIBRATION", False))
@@ -1616,15 +1618,19 @@ def _nomogram_calibration_html(out_dir: str) -> str:
             "<h3>Nomogram</h3>",
             _img_tag("panel_nomogram.png", "Nomogram", out_dir),
         ]
-    if do_cal and _f_exists("panel_calibration.png", out_dir):
-        bits += [
-            "<h3>Calibration</h3>",
-            '<p class="note">Calibration curves (train | test). '
-            "Hosmer-Lemeshow results are tabulated below (not drawn on the figure).</p>",
-            _img_tag("panel_calibration.png", "Calibration", out_dir),
-        ]
+    if do_cal:
+        show_cal = include_calibration and _f_exists("panel_calibration.png", out_dir)
+        if show_cal:
+            bits += [
+                "<h3>Calibration</h3>",
+                '<p class="note">Calibration curves (train | test). '
+                "Hosmer-Lemeshow results are tabulated below (not drawn on the figure).</p>",
+                _img_tag("panel_calibration.png", "Calibration", out_dir),
+            ]
         hl_tbl = _hl_metrics_html(("train", "test"), "hosmer-lemeshow-internal")
         if hl_tbl:
+            if not show_cal:
+                bits.append("<h3>Hosmer-Lemeshow calibration (train | test)</h3>")
             bits.append(hl_tbl)
     return "\n".join(bits)
 
@@ -1809,25 +1815,35 @@ def _figures_section_html(
     res_test=None,
     data=None,
     advanced_info=None,
+    external_mode: bool = False,
 ) -> str:
-    """D. Figures：panel_* 合成图 + ROC summary 仅出现一次。"""
+    """D. Figures：panel_* 合成图 + ROC summary 仅出现一次。
+
+    external_mode：外验存在时 ROC / DCA / calibration 三张改用页末合图，
+    这里隐藏旧图，但保留 ROC summary 与 Hosmer-Lemeshow 表；nomogram 保留。
+    """
     parts = ['<section><h2>D. Figures</h2>']
     any_fig = False
-    if _roc_enabled() and _f_exists("panel_roc.png", out_dir):
-        parts += ["<h3>ROC (train | test)</h3>", _img_tag("panel_roc.png", "ROC panel", out_dir)]
-        any_fig = True
+    if _roc_enabled():
         roc_tbl = _roc_metrics_train_test_html(res_train, res_test, data)
+        show_roc = (not external_mode) and _f_exists("panel_roc.png", out_dir)
+        if show_roc:
+            parts += ["<h3>ROC (train | test)</h3>", _img_tag("panel_roc.png", "ROC panel", out_dir)]
+            any_fig = True
         if roc_tbl:
+            if not show_roc:
+                parts.append("<h3>ROC metrics (train | test)</h3>")
             parts.append(roc_tbl)
+            any_fig = True
     for td_html in (_landmark_roc_html(out_dir), _ipcw_roc_html(out_dir)):
         if td_html:
             parts.append(td_html)
             any_fig = True
-    if _dca_enabled() and _f_exists("panel_dca.png", out_dir):
+    if (not external_mode) and _dca_enabled() and _f_exists("panel_dca.png", out_dir):
         dca_title = "DCA (train | test)" if _internal_holdout() else "DCA"
         parts += [f"<h3>{_esc(dca_title)}</h3>", _img_tag("panel_dca.png", "DCA panel", out_dir)]
         any_fig = True
-    nomo_cal = _nomogram_calibration_html(out_dir)
+    nomo_cal = _nomogram_calibration_html(out_dir, include_calibration=not external_mode)
     if nomo_cal:
         parts.append(nomo_cal)
         any_fig = True
@@ -1962,7 +1978,11 @@ def _survival_section_html(out_dir: str) -> str:
     return "\n".join(parts)
 
 
-def _external_section_html(external_results: Optional[list], out_dir: str) -> str:
+def _external_section_html(
+    external_results: Optional[list],
+    out_dir: str,
+    hide_panels: bool = False,
+) -> str:
     """主模型锁死后的外验 ROC / 校准 / DCA。多条横拼，一条不拼。"""
     rows = list(external_results or [])
     if not rows:
@@ -2012,15 +2032,15 @@ def _external_section_html(external_results: Optional[list], out_dir: str) -> st
                 continue
             if key == "dca" and not _dca_enabled():
                 continue
-            if _f_exists(stem, out_dir):
+            if (not hide_panels) and _f_exists(stem, out_dir):
                 parts.append(_img_tag(stem, label, out_dir))
-                if key == "cal":
-                    ext_keys = tuple(
-                        f"ext_{rec.get('token') or 'ext'}" for rec in rows
-                    )
-                    hl_tbl = _hl_metrics_html(ext_keys, "hosmer-lemeshow-external")
-                    if hl_tbl:
-                        parts.append(hl_tbl)
+            if key == "cal":
+                ext_keys = tuple(
+                    f"ext_{rec.get('token') or 'ext'}" for rec in rows
+                )
+                hl_tbl = _hl_metrics_html(ext_keys, "hosmer-lemeshow-external")
+                if hl_tbl:
+                    parts.append(hl_tbl)
     for rec in rows:
         title = rec.get("display") or rec.get("level")
         parts.append(f"<h3>{_esc(title)}</h3>")
@@ -2057,15 +2077,15 @@ def _external_section_html(external_results: Optional[list], out_dir: str) -> st
                 if key == "dca" and not _dca_enabled():
                     continue
                 png = info.get(key)
-                if png and _f_exists(str(png), out_dir):
+                if (not hide_panels) and png and _f_exists(str(png), out_dir):
                     parts.append(_img_tag(str(png), label, out_dir))
-                    if key == "cal":
-                        tok = rec.get("token") or "ext"
-                        hl_tbl = _hl_metrics_html(
-                            (f"ext_{tok}",), f"hosmer-lemeshow-ext-{tok}"
-                        )
-                        if hl_tbl:
-                            parts.append(hl_tbl)
+                if key == "cal":
+                    tok = rec.get("token") or "ext"
+                    hl_tbl = _hl_metrics_html(
+                        (f"ext_{tok}",), f"hosmer-lemeshow-ext-{tok}"
+                    )
+                    if hl_tbl:
+                        parts.append(hl_tbl)
     parts.append("</section>")
     return "\n".join(parts)
 
@@ -3044,6 +3064,12 @@ def generate_results_html(data, res_all, res_train=None, res_test=None,
             f"<ul>{items}</ul></section>"
         )
 
+    external_rows = [r for r in (external_results or []) if isinstance(r, dict)]
+    has_external = bool(external_rows) and not (
+        external_rows[0].get("data") is not None
+        and external_rows[0].get("res") is not None
+    )
+
     # t1736u: pin study-flow Fig1 so _cleanup_unreferenced_pngs keeps PNG/figure1_flow.png
     if _f_exists("figure1_flow.png", out_dir):
         html_parts.append(figure1_section_html(out_dir))
@@ -3077,7 +3103,7 @@ def generate_results_html(data, res_all, res_train=None, res_test=None,
 
     fig_sec = _figures_section_html(
         out_dir, res_train=res_train, res_test=res_test,
-        data=data, advanced_info=advanced_info,
+        data=data, advanced_info=advanced_info, external_mode=has_external,
     )
     if fig_sec:
         html_parts.append(fig_sec)
@@ -3090,7 +3116,9 @@ def generate_results_html(data, res_all, res_train=None, res_test=None,
     if sg_sec:
         html_parts.append(sg_sec)
 
-    ext_sec = _external_section_html(external_results, out_dir)
+    ext_sec = _external_section_html(
+        external_results, out_dir, hide_panels=has_external,
+    )
     if ext_sec:
         html_parts.append(ext_sec)
 
@@ -3101,6 +3129,12 @@ def generate_results_html(data, res_all, res_train=None, res_test=None,
     agree_sec = _agreement_section_html(agreement_info)
     if agree_sec:
         html_parts.append(agree_sec)
+
+    if has_external:
+        from modules.stats.figure_panels_ext import validation_figures_section_html
+        val_fig_sec = validation_figures_section_html(out_dir, external_results)
+        if val_fig_sec:
+            html_parts.append(val_fig_sec)
 
     corr_bits = ['<section><h2>G. Correlation</h2>']
     corr_png = "correlation_heatmap_selected.png"
