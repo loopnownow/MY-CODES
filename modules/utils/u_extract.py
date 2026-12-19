@@ -1,7 +1,7 @@
 """Standard v1 clinical extraction pipeline.
 
 Rules, enum maps and unit conversions live in the global dictionary
-``{RAW}\\Family\\dict.db``.  This module only *reads* that database.  Extraction
+``{RAW}\\dict.db``.  This module only *reads* that database.  Extraction
 results are staged in a project library DB (``<slug>db``) in the
 ``extract_run`` / ``extract_hit`` / ``extract_review`` tables; a separate
 ``promote`` step is the only place that writes to ``clin`` and it records

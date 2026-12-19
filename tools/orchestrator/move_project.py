@@ -39,7 +39,7 @@ from pathlib import Path
 CONFIG = {
     # Canonical stage order (t1817u: `in-review` -> `reviewing`). Writers only
     # create canonical folders; legacy `in-review` is accepted on input.
-    "STAGE_ORDER": ("drafting", "pre-submit", "reviewing", "accepted"),
+    "STAGE_ORDER": ("drafting", "pre-submit", "reviewing"),
 }
 STAGE_ORDER = CONFIG["STAGE_ORDER"]
 

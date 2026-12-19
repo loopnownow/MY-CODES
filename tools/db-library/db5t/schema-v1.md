@@ -12,7 +12,7 @@ v1.4 增补（影像库 AITEE，据用户「按设备切库 + 考虑 ComBat + �
 
 ```text
 _DataBase\<family>\
-  _PHI\<family>db                 家族库：meta / id / id_number / ref_project / ref_study / ref_batch   ← 唯一 PHI 落点；词典读 {RAW}\Family\dict.db
+  _PHI\<family>db                 家族库：meta / id / id_number / ref_project / ref_study / ref_batch   ← 唯一 PHI 落点；词典读 {RAW}\dict.db
   _PHI\<family>db.raw6t           迁移期旧库（core-6t 冻结只读），验收后移走
   <slug>\<slug>db                子工程库：meta / src / person / clin / _modules_<mod> / qc  ← 零 PHI
   <slug>\目录说明.md
@@ -77,7 +77,7 @@ CREATE TABLE id_number(
 );
 CREATE INDEX ix_idnum_value ON id_number(value);
 
--- （dict 表已迁至全局词典库 {RAW}\Family\dict.db；21 列 DDL 见 §10）
+-- （dict 表已迁至全局词典库 {RAW}\dict.db；21 列 DDL 见 §10）
 
 CREATE TABLE ref_project(           -- 家族库登记子库，跨库校验的清单来源
   slug        TEXT PRIMARY KEY,
@@ -124,7 +124,7 @@ CREATE TABLE ref_batch(             -- 影像批次 = 设备 + 重建参数集�
 );
 ```
 
-`dict` 落在全局词典库 `{RAW}\Family\dict.db`（契 3：家族库不留 `dict`）；用 `scope` 区分家族级、子库级与 `stage` 骨架行。子库单独打开时词典不可见，靠 `meta.dict_owner` + ATTACH；全局词典 DDL 见 §10。
+`dict` 落在全局词典库 `{RAW}\dict.db`（契 3：家族库不留 `dict`）；用 `scope` 区分家族级、子库级与 `stage` 骨架行。子库单独打开时词典不可见，靠 `meta.dict_owner` + ATTACH；全局词典 DDL 见 §10。
 
 ## 2. 子工程库 DDL
 
@@ -401,7 +401,7 @@ blob:<容器库文件名>@<容器构建日>:src_id=<旧库 src_id>#<sheet_name>
 
 **9.3 五表之外的第六张 `meta` 表是基础设施，不是业务表。** 重申：`meta` k/v 承载 `schema_version`/`built_at`/`period_unit`/镜像四数/`identity_state`/`outcome_status` 等；`v NOT NULL`，因此「无此属性」= **不写该键**（如无时间轴则不写 `period_unit`，另记 `period_unit_missing_reason`），不许写空串或 `'NULL'` 字符串——那会让镜像门拿 `''` 和 `None` 比对。
 
-## 10. 全局词典库 DDL（`{RAW}\Family\dict.db`，standard v1）
+## 10. 全局词典库 DDL（`{RAW}\dict.db`，standard v1）
 
 全局词典库不是家族库/子库的 build 输入；`mkschema.py` 把它编译进 `schema.sql` 的 `-- @section dict` 段（位于 family 段之前），`newdb.py` / `mkdict.py` 只切 family 与 project 两段。`dict` 保留原 14 列并追加 standard v1 的 7 列（共 21 列）；`canonical_item` 是 standard v1 的规范项目定义层（`canonical_id` → 标准名、单位、小数位、枚举域、簇、状态、版本、来源），抽取元数据先聚合 `dict` 项目行、缺处回退到该表；`item_alias` … `ref_range` 8 张表给提取流水线用，**CJK 只允许出现在提取相关表**（alias/pattern/enum source/fixture text），业务值保持 ASCII。`extract_rule` / `extract_fixture` / `extract_override` 只建表、本批不预填；没有来源支撑的换算因子/参考区间一律 NULL + 原因，不许编造数字。
 

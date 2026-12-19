@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
-"""mkdict.py — 28 个家族库的旧 dict（11 列）→ 全局 {RAW}\\Family\\dict.db（21 列）。
+"""mkdict.py — 28 个家族库的旧 dict（11 列）→ 全局 {RAW}\\dict.db（21 列）。
 
 用法：
   python -B tools/db-library/db5t/mkdict.py --dry-run            # 只统计，不写盘
-  python -B tools/db-library/db5t/mkdict.py                      # 写 DB5T_DICT（默认 _DataBase\\Family\\dict.db）
+  python -B tools/db-library/db5t/mkdict.py                      # 写 DB5T_DICT（默认 _DataBase\\dict.db）
   python -B tools/db-library/db5t/mkdict.py --out X.db --report X.tsv
 
 做什么（契 3）：

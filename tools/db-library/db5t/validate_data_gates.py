@@ -3,7 +3,7 @@
 
     python -B tools/db-library/db5t/validate_data_gates.py \
         --project-dir <project root or library leaf> \
-        --project-db <slug>db --dict-db {RAW}\\Family\\dict.db \
+        --project-db <slug>db --dict-db {RAW}\\dict.db \
         --json-out <receipt.json>
 
 Exit code is 1 on a blocking violation: D101 (P0) always, and P1 gates when

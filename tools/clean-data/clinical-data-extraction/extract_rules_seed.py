@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Initial standard v1 extraction rules and fixtures (seed data).
 
-The live authority is the global dictionary ``{RAW}\\Family\\dict.db``
+The live authority is the global dictionary ``{RAW}\\dict.db``
 (``extract_rule`` / ``extract_fixture``).  This module exists so the seed can
 be reviewed, re-applied idempotently and verified through the real matcher.
 

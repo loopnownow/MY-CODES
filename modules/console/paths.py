@@ -19,11 +19,12 @@ PREPARING_DIRNAME = DRAFTING_DIRNAME  # back-compat alias; prefer DRAFTING_DIRNA
 # renamed to `reviewing`; legacy spellings stay readable (see
 # LEGACY_STAGE_ALIASES) but new code must only write the canonical names.
 STAGE_ROOT_NAMES = (
-    "pre-submit", "reviewing", "accepted",
+    "pre-submit", "reviewing",
 )
 LEGACY_STAGE_ALIASES = {
     "in-review": "reviewing",   # pre-2026-11 stage folder name
     "submitting": "reviewing",  # earlier spelling of the same stage
+    "accepted": "reviewing",    # accepted stage retired 2026-12-19; read-side only
 }
 
 
