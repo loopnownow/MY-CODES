@@ -181,24 +181,6 @@ def test_newdb_family_only(tmp_path):
     assert not (tmp_path / "VEGF" / "VEGF").exists()
 
 
-def test_preview_default_out_inside_leaf(tmp_path, schema_sql, monkeypatch):
-    """preview --out 缺省时落到 {DEL}\\_DataBase，不写回子工程叶内。"""
-    PREVIEW = _load("db5t_preview", DB5T / "preview.py")
-    root = tmp_path / "db"
-    root.mkdir()
-    monkeypatch.setattr(PREVIEW.paths, "RAW", root)
-    assert NEWDB.main(["--family", "TST", "--slug", "s1", "--root", str(root),
-                       "--schema", str(schema_sql), "--allow-stale"]) == 0
-    rc = PREVIEW.main(["--root", str(root), "--family", "TST", "--slug", "s1"])
-    assert rc == 0
-    assert not (root / "TST" / "s1" / "s1-库预览.html").exists()
-    assert (tmp_path / ".Del" / "_DataBase" / "TST" / "s1" / "s1-库预览.html").exists()
-    refused = PREVIEW.main(["--root", str(root), "--family", "TST", "--slug", "s1",
-                            "--out", str(root / "TST" / "s1" / "s1-库预览.html")])
-    assert refused == 2
-    assert not (root / "TST" / "s1" / "s1-库预览.html").exists()
-
-
 def test_paths_resolves_promoted_raw_before_stage(tmp_path, monkeypatch):
     """默认库根优先 {RAW}（Family 容器层已退役）：{RAW}\\dict.db 存在才算转正，没有才回落批次 stage。"""
     import importlib

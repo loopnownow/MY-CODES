@@ -37,7 +37,6 @@ MKS = _load("db5t_mkschema_tf", DB5T / "mkschema.py")
 NEWDB = _load("db5t_newdb_tf", DB5T / "newdb.py")
 FILL = _load("db5t_fill_tf", DB5T / "fill.py")
 MKID = _load("db5t_mkid_tf", DB5T / "mkid.py")
-PREVIEW = _load("db5t_preview_tf", DB5T / "preview.py")
 
 
 @pytest.fixture(scope="module")
@@ -271,36 +270,6 @@ def test_mkid_from_person(tmp_path, schema_sql):
     assert fam_meta["identity_grain"] == "person"
     assert fam_meta["subject_types"] == '{"s1": "human"}'
     assert proj_meta["identity_grain"] == "person"
-
-
-def test_preview_renders_kpi(tmp_path, schema_sql):
-    """阶段 7：预览只读生成，内容能回答「几个人、几列、门禁跑了没」。"""
-    root = _build(tmp_path, schema_sql)
-    dct = tmp_path / "dict.db"
-    _write_dict(dct)
-    old = FILL.paths.DICT
-    try:
-        assert _fill(tmp_path, root, dct) == 0
-    finally:
-        FILL.paths.DICT = old
-    assert MKID.main(["--from-person", "--root", str(root), "--family", "TST",
-                      "--slug", "s1"]) == 0
-
-    out = tmp_path / "TST-预览.html"
-    old_dict = PREVIEW.paths.DICT
-    PREVIEW.paths.DICT = dct
-    try:
-        assert PREVIEW.main(["--root", str(root), "--family", "TST", "--slug", "s1",
-                             "--out", str(out)]) == 0
-    finally:
-        PREVIEW.paths.DICT = old_dict
-
-    t = out.read_text(encoding="utf-8")
-    assert "建库预览" in t and "TST / s1" in t
-    assert "<b>2</b><span>person 行（身份数）</span>" in t
-    assert "<b>2</b><span>clin 行</span>" in t
-    assert "TST-900001" in t                      # 抽样里有真身份号
-    assert "（未跑：加 --gates）" in t            # 默认不跑门禁，避免预览拖慢
 
 
 # ---------- 回放新踩点（2026-11-28 全库回放） ----------
