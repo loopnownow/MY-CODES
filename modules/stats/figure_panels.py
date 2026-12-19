@@ -428,8 +428,16 @@ def stitch_subgroup_train_test(out_dir: str | None = None) -> None:
             )
 
 
-def build_outcome_panels(out_dir: str | None = None) -> None:
-    """对单个结局 OUT_DIR 生成全部 panel_*。图总闸关则跳过。"""
+def build_outcome_panels(
+    out_dir: str | None = None,
+    external_results: list | None = None,
+) -> None:
+    """对单个结局 OUT_DIR 生成全部 panel_*。图总闸关则跳过。
+
+    有 external_results 时，ROC / DCA / calibration 三类的合图改由
+    modules.stats.figure_panels_ext 负责（train | test | external... 单行），
+    不再生成旧的 panel_roc / panel_dca / panel_calibration 三张。
+    """
     if not cfg.figures_on():
         print("  DO_FIGURE_PANELS=false — skip panels", flush=True)
         return
@@ -442,15 +450,18 @@ def build_outcome_panels(out_dir: str | None = None) -> None:
     if not os.path.isdir(png):
         print(f"  ⚠ PNG dir missing: {png}", flush=True)
         return
+    has_external = bool(external_results)
 
     def p(name: str) -> str:
         return os.path.join(png, name)
 
-    if bool(getattr(cfg, "DO_ROC", True)):
+    if bool(getattr(cfg, "DO_ROC", True)) and not has_external:
         stitch_row(
             [p("roc_train.png"), p("roc_test.png")],
             "panel_roc", out_dir,
         )
+    elif has_external:
+        print("  · panel_roc: external mode — handled by figure_panels_ext", flush=True)
     else:
         print("  ⚠ panel_roc: DO_ROC off — skip", flush=True)
     if cfg.landmark_roc_on():
@@ -461,11 +472,13 @@ def build_outcome_panels(out_dir: str | None = None) -> None:
         stitch_train_test_roc("ipcw_roc_", "panel_ipcw_roc_", out_dir)
     else:
         print("  ⚠ panel_ipcw_roc: DO_TIME_DEPENDENT_ROC off — skip", flush=True)
-    if bool(getattr(cfg, "DO_DCA", True)):
+    if bool(getattr(cfg, "DO_DCA", True)) and not has_external:
         dca_paths = [p("dca_train.png")]
         if _expect_internal_test():
             dca_paths.append(p("dca_test.png"))
         stitch_row(dca_paths, "panel_dca", out_dir)
+    elif has_external:
+        print("  · panel_dca: external mode — handled by figure_panels_ext", flush=True)
     else:
         print("  ⚠ panel_dca: DO_DCA off — skip", flush=True)
     do_nomo = bool(getattr(cfg, "DO_NOMOGRAM", False))
@@ -474,11 +487,13 @@ def build_outcome_panels(out_dir: str | None = None) -> None:
         stitch_plain([p("nomogram.png")], "panel_nomogram", out_dir)
     else:
         print("  ⚠ panel_nomogram: DO_NOMOGRAM off — skip", flush=True)
-    if do_cal:
+    if do_cal and not has_external:
         cal_paths = [p("calibration_train.png")]
         if _expect_internal_test():
             cal_paths.append(p("calibration_test.png"))
         stitch_plain(cal_paths, "panel_calibration", out_dir)
+    elif has_external:
+        print("  · panel_calibration: external mode — handled by figure_panels_ext", flush=True)
     else:
         print("  ⚠ panel_calibration: DO_CALIBRATION off — skip", flush=True)
     if bool(getattr(cfg, "DO_SHAP", False)):
@@ -500,6 +515,10 @@ def build_outcome_panels(out_dir: str | None = None) -> None:
     else:
         print("  ⚠ panel_mediation: no mediation_M*.png — skip", flush=True)
     stitch_subgroup_train_test(out_dir)
-    stitch_external_panels(out_dir)
-    stitch_train_ext(out_dir)
+    if has_external:
+        from modules.stats.figure_panels_ext import build_validation_panels
+        build_validation_panels(out_dir, external_results)
+    else:
+        stitch_external_panels(out_dir)
+        stitch_train_ext(out_dir)
     print("  FIGURE PANELS done", flush=True)

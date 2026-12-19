@@ -218,9 +218,10 @@ def phase_false_classification_external(ctx: PipelineContext) -> None:
 def phase_figure_panels(ctx: PipelineContext) -> None:
     """结局面板拼图（DO_FIGURE_PANELS）：在 HTML 之前生成 panel_*.png。
 
-    输入: ctx.run_status（失败只记账）
+    输入: ctx.external_results / ctx.run_status（失败只记账）
     开关: cfg.DO_FIGURE_PANELS、cfg.OUT_DIR
     落盘: modules.stats.figure_panels.build_outcome_panels(cfg.OUT_DIR)
+          （有外验时其 ROC / DCA / calibration 合图走 figure_panels_ext）
     账本: warn "figure_panels"
     输出: 无
     """
@@ -228,7 +229,7 @@ def phase_figure_panels(ctx: PipelineContext) -> None:
     if bool(getattr(cfg, "DO_FIGURE_PANELS", True)):
         try:
             from modules.stats.figure_panels import build_outcome_panels
-            build_outcome_panels(cfg.OUT_DIR)
+            build_outcome_panels(cfg.OUT_DIR, external_results=ctx.external_results)
         except Exception as e:
             run_status.warn("figure_panels", e)
 
