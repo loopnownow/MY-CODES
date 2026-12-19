@@ -35,7 +35,7 @@ GOLD = LIB / "modules"
 
 STAGE_NAMES = (
 
-    "drafting", "pre-submit", "reviewing", "accepted",
+    "drafting", "pre-submit", "reviewing",
 
 
 )

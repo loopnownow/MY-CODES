@@ -12,7 +12,7 @@ every active rule is required to carry >=1 positive + >=1 negative fixture.
 
 Usage:
     python tools/clean-data/clinical-data-extraction/seed_extract_rules.py \\
-        --dict-db "{RAW}\\Family\\dict.db" --backup-to "<backup path>"
+        --dict-db "{RAW}\\dict.db" --backup-to "<backup path>"
     ... --apply
 """
 from __future__ import annotations

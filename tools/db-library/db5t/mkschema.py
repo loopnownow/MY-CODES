@@ -8,10 +8,10 @@
 
 规则（出自 db-build-contract.md 契 1 / 契 3）：
 - 只认 ```sql 围栏，按出现顺序：第 1 段 = 家族库 DDL，第 2 段 = 子工程库 DDL，
-  可选第 3 段 = 全局词典库 `Family\\dict.db` DDL（standard v1；放在文档 §10）。
+  可选第 3 段 = 全局词典库 `dict.db` DDL（standard v1；放在文档 §10）。
 - 子工程库里的 `<mod>` 按 7 个模态展开：radiomics | us | mri | ct | pet | path | report。
 - 家族库的 `CREATE TABLE dict(...)` 整段剔除：契 3 目标态家族库不留 dict，词典读
-  {RAW}\\Family\\dict.db（旧库里的 dict 表由 mkdict.py 归并成全局库）。
+  {RAW}\\dict.db（旧库里的 dict 表由 mkdict.py 归并成全局库）。
 - 生成文件首行记 source_sha256；--check 比的就是这个值，schema-v1.md 一改就过期。
 - 生成文件用 `-- @section dict`（全局词典，可选，置于最前）、`-- @section family` /
   `-- @section project` 切分；newdb.py / mkdict.py 只消费后两段。
@@ -65,7 +65,7 @@ def strip_dict(block: str) -> str:
     end = block.find('\n);\n', start)
     if end < 0:
         raise SystemExit('family DDL: CREATE TABLE dict 找不到结尾 ");"')
-    note = '-- （dict 表已剔除：契 3 目标态家族库不留 dict，词典读 Family\\dict.db）\n'
+    note = '-- （dict 表已剔除：契 3 目标态家族库不留 dict，词典读 dict.db）\n'
     return block[:start] + note + block[end + len('\n);\n'):]
 
 

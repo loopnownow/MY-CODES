@@ -191,13 +191,14 @@ def test_preview_default_out_inside_leaf(tmp_path, schema_sql):
     assert (tmp_path / "TST" / "s1" / "s1-库预览.html").exists()
 
 
-def test_paths_resolves_family_before_stage(tmp_path, monkeypatch):
-    """默认库根优先 {RAW}\\Family（转正后），没有才回落批次 stage。"""
+def test_paths_resolves_promoted_raw_before_stage(tmp_path, monkeypatch):
+    """默认库根优先 {RAW}（Family 容器层已退役）：{RAW}\\dict.db 存在才算转正，没有才回落批次 stage。"""
     import importlib
-    (tmp_path / "Family").mkdir()
+    (tmp_path / "dict.db").write_bytes(b"")
     monkeypatch.setenv("DB5T_RAW", str(tmp_path))
     monkeypatch.delenv("DB5T_ROOT", raising=False)
     paths = importlib.import_module("paths")
     paths = importlib.reload(paths)
-    assert paths.STAGE == tmp_path / "Family"
-    assert paths.DICT == tmp_path / "Family" / "dict.db"
+    assert paths.STAGE == tmp_path
+    assert paths.DICT == tmp_path / "dict.db"
+

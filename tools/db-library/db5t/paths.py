@@ -6,7 +6,7 @@
   DB5T_BATCH   批次根（默认 pilot 批次目录；含 SCHEMA-v1.md 与 stage/）
   DB5T_ROOT    库根（默认 <DB5T_BATCH>/stage；切库后指真库根）
   DB5T_SCHEMA  SCHEMA 文件（默认本目录 schema-v1.md＝仓库权威副本；退到批次副本）
-  DB5T_DICT    全局 dict 库（默认 {RAW}\\Family\\dict.db；契约名 DB5T_DICT）
+  DB5T_DICT    全局 dict 库（默认 {RAW}\\dict.db；契约名 DB5T_DICT）
 
 为什么不在代码里写死路径：门禁要能对 stage 产物跑，也要能对切库后的真库跑，
 两种情况共用同一份判据。写死等于每切一家就改一次代码。
