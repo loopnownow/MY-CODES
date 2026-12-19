@@ -1,7 +1,7 @@
 -- schema.sql — 由 schema-v1.md 反编译生成，不要手改。
 -- 生成器：tools/db-library/db5t/mkschema.py
 -- source: schema-v1.md
--- source_sha256: ea7d1dff7cb28f9077bc3bd750f97d705725bfa62e8f9daffb42c3460a4944fc
+-- source_sha256: 68c0ce7f0f204c595b06b3eaab2656b583235c0b94302450806dfe3598cd97b2
 -- staging_source_sha256: fe9e99ade187ab3d84043a3939dc1d4318201a03cdcd3a272285ca18a2fad177
 -- 用法：newdb.py 按 @section 标记切分，家族库段落已剔除 dict 表（契 3）；全局词典为可选的 @section dict；提取暂存为可选的 @section staging（v1，newdb --with-staging）。
 -- @section dict
