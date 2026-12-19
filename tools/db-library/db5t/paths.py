@@ -23,10 +23,10 @@ HERE = pathlib.Path(__file__).resolve().parent
 
 BATCH = pathlib.Path(os.environ.get('DB5T_BATCH') or r'D:\MyProjects\_DataBase\_lab\db-runtime\db5t-pilot-20261124')
 RAW = pathlib.Path(os.environ.get('DB5T_RAW') or r'D:\MyProjects\_DataBase')
-FAMILY = RAW / 'Family'
-# 默认库根：显式 DB5T_ROOT 优先；转正后真库根是 {RAW}\Family；都没有才回落到批次 stage
+FAMILY = RAW  # back-compat alias; Family container layer retired 2026-12-19
+# 默认库根：显式 DB5T_ROOT 优先；转正后真库根是 {RAW}；都没有才回落到批次 stage
 STAGE = pathlib.Path(os.environ.get('DB5T_ROOT')
-                     or (FAMILY if FAMILY.exists() else BATCH / 'stage'))
+                     or (RAW if (RAW / 'dict.db').exists() else BATCH / 'stage'))
 
 
 def _schema() -> pathlib.Path:
@@ -42,7 +42,7 @@ def _schema() -> pathlib.Path:
 SCHEMA = _schema()
 SCHEMA_MD = SCHEMA          # 老脚本按 SCHEMA_MD 引用
 ROOT = STAGE                # audit_families 按 ROOT 算相对路径
-DICT = pathlib.Path(os.environ.get('DB5T_DICT') or (FAMILY / 'dict.db'))
+DICT = pathlib.Path(os.environ.get('DB5T_DICT') or (RAW / 'dict.db'))
 
 
 def sha256(path) -> str:
