@@ -275,7 +275,7 @@ CREATE TABLE id_number(
 );
 CREATE INDEX ix_idnum_value ON id_number(value);
 
--- （dict 表已迁至全局词典库 {RAW}\Family\dict.db；21 列 DDL 见 §10）
+-- （dict 表已迁至全局词典库 {RAW}\dict.db；21 列 DDL 见 §10）
 
 CREATE TABLE ref_project(           -- 家族库登记子库，跨库校验的清单来源
   slug        TEXT PRIMARY KEY,

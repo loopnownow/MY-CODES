@@ -32,7 +32,7 @@ from modules.utils.standard_v1_items import item_rows as canonical_item_rows
 
 ROOT = Path(__file__).resolve().parents[2]
 SEED_PATH = ROOT / "tools" / "clean-data" / "clinical-data-extraction" / "extract_rules_seed.py"
-LIVE_DICT = Path(os.environ.get("EXTRACT_DICT_DB", r"D:\MyProjects\_DataBase\Family\dict.db"))
+LIVE_DICT = Path(os.environ.get("EXTRACT_DICT_DB", r"D:\MyProjects\_DataBase\dict.db"))
 
 
 def _load_seed():

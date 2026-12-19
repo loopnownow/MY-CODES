@@ -117,7 +117,7 @@ def test_extra_project_roots_current_stages():
     from modules.console import console as cons
 
     names = {p.name.lower() for p in cons.EXTRA_PROJECT_ROOTS}
-    assert names == {"pre-submit", "reviewing", "accepted"}
+    assert names == {"pre-submit", "reviewing"}
     assert cons.RAD_ROOT.name == "drafting"
 
 
