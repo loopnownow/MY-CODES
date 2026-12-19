@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
-"""preview.py — 阶段 7：给刚建好的库出一张只读预览（单文件 HTML），放根目录给人先看。
+"""preview.py — 阶段 7：给刚建好的库出一张只读预览（单文件 HTML）。预览页不落活库；--out 缺省落到 {DEL}/_DataBase/<family>/<slug>/。
 
 用法：
   python -B tools/db-library/db5t/preview.py --root <stage> --family MCI --slug sw_CI \\
-      --out <lab_root>\\sw_CI-库预览.html [--gates]
+      --out <DEL>\\_DataBase\\MCI\\sw_CI\\sw_CI-库预览.html [--gates]
 
 只读：两个库都以 mode=ro 打开，不做任何写入。`--gates` 会就地把 gates.py 跑一遍，抓摘要行贴进页面。
 
@@ -239,12 +239,21 @@ def main(argv=None) -> int:
     ap.add_argument('--family', required=True)
     ap.add_argument('--slug', required=True)
     ap.add_argument('--out', type=pathlib.Path, default=None,
-                    help='缺省落在子工程夹内：<root>/<family>/<slug>/<slug>-库预览.html')
+                    help='缺省落在 {DEL}\\_DataBase\\<family>\\<slug>\\<slug>-库预览.html，不写回活库')
     ap.add_argument('--gates', action='store_true', help='就地跑一遍 gates.py 抓摘要')
     ap.add_argument('--sample', type=int, default=14, help='clin 抽样行数')
     a = ap.parse_args(argv)
 
-    out = a.out or (a.root / a.family / a.slug / f'{a.slug}-库预览.html')
+    if a.out is None:
+        out = (paths.RAW.parent / '.Del' / '_DataBase' / a.family / a.slug
+               / f'{a.slug}-库预览.html')
+    else:
+        out = a.out
+    root = a.root.resolve()
+    dest = out.resolve()
+    if dest == root or root in dest.parents:
+        print(f'拒绝：预览页不写回活库 {dest}')
+        return 2
     d = gather(a.root, a.family, a.slug, a.sample)
     if a.gates:
         lines, status = gates_lines(a.root, a.family)
