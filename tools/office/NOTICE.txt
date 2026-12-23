@@ -1,0 +1,11 @@
+tools/office is a modified subset of the Anthropic docx skill
+(https://github.com/anthropics/skills/tree/main/skills/docx), licensed under
+the Apache License, Version 2.0; see LICENSE.txt.
+
+The upstream skill is attributed to Anthropic, PBC. Local modifications
+include removal of PPTX/XLSX validation and adaptations to the command-line
+interface, the tracked-change author rule, and schema validation; see the
+repository history for details.
+
+The 39 OOXML XSD files under schemas/ are verbatim from the upstream
+skills/docx/scripts/office/schemas/ directory; see schemas/LICENSE_NOTE.txt.
