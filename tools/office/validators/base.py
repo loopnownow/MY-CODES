@@ -751,6 +751,54 @@ class BaseSchemaValidator:
 
         return xml_doc
 
+    def _normalize_wps_style_order(self, xml_doc):
+        """Move WPS's misplaced w:uiPriority back into schema order.
+
+        WPS Office serializes ``w:qFormat`` before ``w:uiPriority`` inside
+        ``w:style``. The CT_Style sequence requires ``w:uiPriority`` before
+        semiHidden/unhideWhenUsed/qFormat and the later style properties.
+        The order is semantically equivalent in Word, so normalize only this
+        element before XSD validation; all other schema errors stay.
+        """
+        w_ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+        style_tag = f"{{{w_ns}}}style"
+        ui_priority_tag = f"{{{w_ns}}}uiPriority"
+        later_tags = {
+            f"{{{w_ns}}}{name}"
+            for name in (
+                "semiHidden",
+                "unhideWhenUsed",
+                "qFormat",
+                "locked",
+                "personal",
+                "personalCompose",
+                "personalReply",
+                "rsid",
+                "pPr",
+                "rPr",
+                "tblPr",
+                "trPr",
+                "tcPr",
+                "tblStylePr",
+            )
+        }
+
+        for style in xml_doc.getroot().iter(style_tag):
+            children = list(style)
+            priorities = [child for child in children if child.tag == ui_priority_tag]
+            if len(priorities) != 1:
+                continue
+            priority = priorities[0]
+            insert_at = next(
+                (i for i, child in enumerate(children) if child.tag in later_tags),
+                len(children),
+            )
+            if children.index(priority) > insert_at:
+                style.remove(priority)
+                style.insert(insert_at, priority)
+
+        return xml_doc
+
     def _validate_single_file_xsd(self, xml_file, base_path):
         schema_path = self._get_schema_path(xml_file)
         if not schema_path:
@@ -778,6 +826,9 @@ class BaseSchemaValidator:
                 and relative_path.parts[0] in self.MAIN_CONTENT_FOLDERS
             ):
                 xml_doc = self._clean_ignorable_namespaces(xml_doc)
+
+            if xml_file.name in {"styles.xml", "stylesWithEffects.xml"}:
+                self._normalize_wps_style_order(xml_doc)
 
             if schema.validate(xml_doc):
                 return True, set()

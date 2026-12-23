@@ -4,6 +4,10 @@ Regression: validate.py resolves tools/office/schemas/... but the 39-file XSD bu
 never tracked, so any .docx carrying word/numbering.xml failed in _validate_single_file_xsd
 with FileNotFoundError. These tests build a tiny .docx that contains word/numbering.xml and
 run validate.py end to end, without depending on any machine-local path.
+
+WPS Office also writes w:qFormat before w:uiPriority inside w:style. That order is
+semantically equivalent in Word but violates the schema's CT_Style sequence, so the
+validator normalizes that one element before XSD validation.
 """
 from __future__ import annotations
 
@@ -27,6 +31,7 @@ CONTENT_TYPES = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
   <Default Extension="xml" ContentType="application/xml"/>
   <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
   <Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/>
+  <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
 </Types>
 """
 
@@ -39,6 +44,7 @@ ROOT_RELS = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 DOCUMENT_RELS = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>
+  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
 </Relationships>
 """
 
@@ -74,13 +80,35 @@ NUMBERING = f"""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 </w:numbering>
 """
 
+STYLES = f"""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:styles xmlns:w="{W_NS}">
+  <w:style w:type="paragraph" w:default="1" w:styleId="Normal">
+    <w:name w:val="Normal"/>
+    <w:qFormat/>
+    <w:uiPriority w:val="0"/>
+  </w:style>
+</w:styles>
+"""
 
-def _write_numbering_docx(path: Path) -> None:
+INVALID_STYLES = f"""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:styles xmlns:w="{W_NS}">
+  <w:style w:type="paragraph" w:styleId="Bad">
+    <w:name w:val="Bad"/>
+    <w:qFormat/>
+    <w:uiPriority w:val="0"/>
+    <w:bogus/>
+  </w:style>
+</w:styles>
+"""
+
+
+def _write_numbering_docx(path: Path, styles_xml: str = STYLES) -> None:
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as zf:
         zf.writestr("[Content_Types].xml", CONTENT_TYPES)
         zf.writestr("_rels/.rels", ROOT_RELS)
         zf.writestr("word/document.xml", DOCUMENT)
         zf.writestr("word/numbering.xml", NUMBERING)
+        zf.writestr("word/styles.xml", styles_xml)
         zf.writestr("word/_rels/document.xml.rels", DOCUMENT_RELS)
 
 
@@ -131,6 +159,25 @@ def test_validate_numbering_docx_passes_with_bundled_schemas(tmp_path):
     assert result.returncode == 0, result.stdout + result.stderr
     assert "All validations PASSED!" in result.stdout
     assert "Missing schema file" not in result.stdout + result.stderr
+
+
+def test_wps_style_order_passes_bare_validate(tmp_path):
+    docx_path = tmp_path / "wps_style_order.docx"
+    _write_numbering_docx(docx_path)
+
+    result = _run(VALIDATE, str(docx_path))
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "All validations PASSED!" in result.stdout
+
+
+def test_invalid_style_xml_still_fails(tmp_path):
+    docx_path = tmp_path / "invalid_style.docx"
+    _write_numbering_docx(docx_path, styles_xml=INVALID_STYLES)
+
+    result = _run(VALIDATE, str(docx_path))
+    assert result.returncode == 1
+    assert "styles.xml" in result.stdout
+    assert "All validations PASSED!" not in result.stdout
 
 
 def test_missing_schema_bundle_fails_loud(tmp_path):
