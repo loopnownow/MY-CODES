@@ -599,6 +599,10 @@ class BaseSchemaValidator:
         xml_file = Path(xml_file).resolve()
         unpacked_dir = self.unpacked_dir.resolve()
 
+        schema_path = self._get_schema_path(xml_file)
+        if schema_path is not None and not schema_path.is_file():
+            return False, {f"Missing schema file: {schema_path}"}
+
         is_valid, current_errors = self._validate_single_file_xsd(
             xml_file, unpacked_dir
         )
@@ -751,6 +755,8 @@ class BaseSchemaValidator:
         schema_path = self._get_schema_path(xml_file)
         if not schema_path:
             return None, None
+        if not schema_path.is_file():
+            return False, {f"Missing schema file: {schema_path}"}
 
         try:
             with open(schema_path, "rb") as xsd_file:
