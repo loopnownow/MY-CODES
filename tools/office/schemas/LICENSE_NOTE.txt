@@ -1,4 +1,5 @@
-license: see ../LICENSE.txt (retained Anthropic skill materials terms for tools/office)
+license: Apache-2.0 (see ../LICENSE.txt)
 upstream: https://github.com/anthropics/skills (skills/docx/scripts/office/schemas/)
+upstream_license: skills/docx/LICENSE.txt (Apache-2.0, blob 7a4a3ea2424c09fbe48d455aed1eaa94d9124835)
 files: 39 XSD schemas (ISO/IEC 29500-4:2016, ECMA-376 OPC, MCE, Microsoft Word extensions)
 vendored: verbatim; directory layout unchanged; schemaLocation references resolve inside this directory
