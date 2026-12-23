@@ -1,0 +1,4 @@
+license: see ../LICENSE.txt (retained Anthropic skill materials terms for tools/office)
+upstream: https://github.com/anthropics/skills (skills/docx/scripts/office/schemas/)
+files: 39 XSD schemas (ISO/IEC 29500-4:2016, ECMA-376 OPC, MCE, Microsoft Word extensions)
+vendored: verbatim; directory layout unchanged; schemaLocation references resolve inside this directory
