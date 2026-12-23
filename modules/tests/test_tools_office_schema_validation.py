@@ -7,6 +7,7 @@ run validate.py end to end, without depending on any machine-local path.
 """
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
@@ -84,6 +85,10 @@ def _write_numbering_docx(path: Path) -> None:
 
 
 def _run(validate_script: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    # validate.py prints "Paragraphs: n → m"; keep the child's stdio UTF-8 so a
+    # cp1252 Windows CI console can encode it.
+    env = dict(os.environ)
+    env["PYTHONIOENCODING"] = "utf-8"
     return subprocess.run(
         [sys.executable, "-B", str(validate_script), *args],
         capture_output=True,
@@ -91,6 +96,7 @@ def _run(validate_script: Path, *args: str) -> subprocess.CompletedProcess[str]:
         encoding="utf-8",
         errors="replace",
         timeout=120,
+        env=env,
     )
 
 
