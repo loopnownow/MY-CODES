@@ -18,6 +18,10 @@ canonical 结构::
       "pipeline": {"balance": ..., "balance_n": ...,
                    "steps": [{"kind": str, "enabled": bool,
                               "label": str?, "items": [str]?}]},
+      "analysis_under_training": [{"id": "analysis-0", "label": str,
+                                   "children": [{"id": "analysis-0-child-0", "label": str}]}],
+      "validation_arrow": {"from": "test", "to": str, "label": "Validation",
+                           "route": "straight" | "elbow"} | None,
       "pos_name": str,
       "notes": str,
       "overrides": {"boxes": {}, "edges": {}, "hidden": []},
@@ -27,6 +31,12 @@ canonical 结构::
 ``layout`` 只是来源标记，版式由字段决定（单一渲染器）。v1/v2 旧 spec 自动归一到
 v3：旧 pipeline 布尔键 -> 默认 steps；study 的 included_n -> included；analyzed 照读。
 未知顶级键原样保留；``normalize`` 幂等；``validate`` 显式报错，不做静默回退。
+
+新默认 A（study workflow，t3377u）：``analysis_under_training`` 为 Training Cohort
+下方竖排的有序分析步骤 ``{label, children?}``；``validation_arrow`` 为 Test Cohort
+到评估框的箭头（``label`` 默认 Validation；``route`` 默认 ``straight`` 直线，
+``elbow`` 为投稿老版直角：先向下再向左）。两键只在给出时写入 canonical，
+旧 spec 的归一结果不变。
 """
 from __future__ import annotations
 
@@ -66,6 +76,11 @@ STEP_LABELS = {
 MODEL_KEYS = ("clinical", "radiomics", "nomogram")
 EXPLAIN_KEYS = ("dag", "mediation")
 BALANCE_KEYS = ("downsample", "smote")
+# 新默认 A：分析步骤与 Validation 箭头
+ANALYSIS_KEY = "analysis_under_training"
+VALIDATION_ARROW_KEY = "validation_arrow"
+VALIDATION_ARROW_LABEL = "Validation"
+VALIDATION_ROUTES = ("straight", "elbow")
 
 _N_EQ = re.compile(r"\bn\s*=\s*(\d+)\b", re.I)
 _LEADING_COUNT = re.compile(
@@ -79,6 +94,7 @@ _REPLACED_KEYS = {
     "training", "test", "validation", "included_positive", "included_negative",
     "included_positive_label", "included_negative_label", "balance", "balance_n",
     "lasso", "models", "metrics", "explain", "included", "external",
+    "analysis_under_training", "validation_arrow",
 }
 _ENTRY_REBUILT = {
     "id", "label", "n", "pp", "non_pp", "n_n", "pp_n", "non_pp_n",
@@ -487,6 +503,92 @@ def _pipeline(src: dict) -> dict:
     }
 
 
+# -- 新默认 A：分析步骤 + Validation 箭头 ---------------------------------------
+def _analysis_children(raw, parent_id: str) -> list[dict]:
+    if raw in (None, "", [], {}):
+        return []
+    if not isinstance(raw, (list, tuple)):
+        raise ValueError(f"{ANALYSIS_KEY} 的 children 必须是数组")
+    out = []
+    for index, entry in enumerate(raw):
+        if isinstance(entry, dict):
+            item = _entry_extras(entry)
+            label = str(entry.get("label") or entry.get("text") or "").strip()
+            given_id = entry.get("id")
+        else:
+            item = {}
+            label = str(entry or "").strip()
+            given_id = None
+        item["id"] = str(given_id or f"{parent_id}-child-{index}")
+        item["label"] = label
+        out.append(item)
+    return out
+
+
+def _analysis(src: dict) -> list[dict]:
+    """analysis_under_training -> 有序步骤 [{id, label, children?}]。"""
+    raw = src.get(ANALYSIS_KEY)
+    if raw in (None, "", [], {}):
+        return []
+    if not isinstance(raw, (list, tuple)):
+        raise ValueError(f"spec.{ANALYSIS_KEY} 必须是数组（有序分析步骤）")
+    out = []
+    for index, entry in enumerate(raw):
+        if isinstance(entry, dict):
+            item = _entry_extras(entry)
+            item.pop("children", None)
+            label = str(entry.get("label") or entry.get("text") or "").strip()
+            given_id = entry.get("id")
+            children_raw = entry.get("children")
+        else:
+            item = {}
+            label = str(entry or "").strip()
+            given_id = None
+            children_raw = None
+        step_id = str(given_id or f"analysis-{index}")
+        item["id"] = step_id
+        item["label"] = label
+        children = _analysis_children(children_raw, step_id)
+        if children:
+            item["children"] = children
+        out.append(item)
+    return out
+
+
+def _validation_arrow(src: dict) -> dict | None:
+    """validation_arrow -> {from, to, label, route}；未给出返回 None。"""
+    raw = src.get(VALIDATION_ARROW_KEY)
+    if raw in (None, "", False, {}):
+        return None
+    if raw is True:
+        raw = {}
+    if not isinstance(raw, dict):
+        raise ValueError(f"spec.{VALIDATION_ARROW_KEY} 必须是对象（from/to/label/route）")
+    item = {
+        key: copy.deepcopy(val)
+        for key, val in raw.items()
+        if key not in ("from", "to", "label", "route")
+    }
+    item["from"] = str(raw.get("from") or "test").strip() or "test"
+    to = raw.get("to")
+    item["to"] = str(to).strip() if to not in (None, "") else ""
+    item["label"] = str(raw.get("label") or VALIDATION_ARROW_LABEL).strip() or VALIDATION_ARROW_LABEL
+    item["route"] = str(raw.get("route") or "straight").strip().lower() or "straight"
+    return item
+
+
+def analysis_box_ids(spec: dict) -> dict[str, str]:
+    """分析框可引用名 -> box id：id 与 label 都可引用（先到先得）。"""
+    names: dict[str, str] = {}
+    for step in spec.get(ANALYSIS_KEY) or []:
+        for node in [step, *(step.get("children") or [])]:
+            box_id = str(node.get("id") or "")
+            for name in (box_id, str(node.get("label") or "").strip()):
+                if name and name not in names:
+                    names[name] = box_id
+    return names
+
+
 def normalize(raw) -> dict:
     """旧 spec / study spec -> canonical v3；未知键保留，结果幂等。"""
     src = copy.deepcopy(unwrap(raw))
@@ -506,6 +608,16 @@ def normalize(raw) -> dict:
     out["external"] = _external(src)
     out["analyzed"] = _analyzed(src)
     out["pipeline"] = _pipeline(src)
+    analysis = _analysis(src)
+    if analysis:
+        out[ANALYSIS_KEY] = analysis
+    else:
+        out.pop(ANALYSIS_KEY, None)
+    arrow = _validation_arrow(src)
+    if arrow is not None:
+        out[VALIDATION_ARROW_KEY] = arrow
+    else:
+        out.pop(VALIDATION_ARROW_KEY, None)
     out["pos_name"] = str(
         src.get("pos_name") or src.get("included_positive_label") or DEFAULT_POS_NAME
     ).strip()
@@ -579,6 +691,43 @@ def validate(spec: dict) -> None:
             unknown = [item for item in items if item not in EXPLAIN_KEYS]
             if unknown:
                 raise ValueError(f"explain items 非法：{unknown}")
+
+    analysis = spec.get(ANALYSIS_KEY) or []
+    if analysis and not isinstance(analysis, list):
+        raise ValueError(f"spec.{ANALYSIS_KEY} 必须是数组")
+    analysis_ids: list[str] = []
+    for step in analysis:
+        if not isinstance(step, dict):
+            raise ValueError(f"{ANALYSIS_KEY} 的步骤必须是对象")
+        if not str(step.get("label") or "").strip():
+            raise ValueError(f"{ANALYSIS_KEY} 步骤 {step.get('id')!r} 的文字为空")
+        analysis_ids.append(str(step.get("id") or ""))
+        for child in step.get("children") or []:
+            if not isinstance(child, dict):
+                raise ValueError(f"{ANALYSIS_KEY} 的 children 必须是对象")
+            if not str(child.get("label") or "").strip():
+                raise ValueError(f"{ANALYSIS_KEY} 子框 {child.get('id')!r} 的文字为空")
+            analysis_ids.append(str(child.get("id") or ""))
+    if analysis and (len(set(analysis_ids)) != len(analysis_ids) or "" in analysis_ids):
+        raise ValueError(f"{ANALYSIS_KEY} 的 id 必须唯一且非空")
+
+    arrow = spec.get(VALIDATION_ARROW_KEY)
+    if arrow not in (None, {}):
+        if not isinstance(arrow, dict):
+            raise ValueError(f"spec.{VALIDATION_ARROW_KEY} 必须是对象")
+        if not analysis:
+            raise ValueError(f"spec.{VALIDATION_ARROW_KEY} 需要 {ANALYSIS_KEY} 分析步骤作为评估框")
+        if arrow.get("route") not in VALIDATION_ROUTES:
+            raise ValueError(
+                f"{VALIDATION_ARROW_KEY}.route={arrow.get('route')!r} 必须是 "
+                f"{' 或 '.join(VALIDATION_ROUTES)}"
+            )
+        names = analysis_box_ids(spec)
+        to = str(arrow.get("to") or "").strip()
+        if not to:
+            raise ValueError(f"{VALIDATION_ARROW_KEY}.to 必须指向一个分析框（id 或文字）")
+        if to not in names:
+            raise ValueError(f"{VALIDATION_ARROW_KEY}.to={to!r} 不在分析框里")
 
 
 def to_json_text(spec: dict) -> str:

@@ -1,0 +1,232 @@
+# -*- coding: utf-8 -*-
+"""新默认 A（study workflow，t3377u）：Training 下竖排分析步骤 + Test -> 评估框 Validation 箭头。
+
+覆盖 validation_arrow.route 两种走法：straight（默认，新默认 A 直线）与
+elbow（投稿老版直角：先向下再向左，仅 spec 显式指定时使用）。
+"""
+from __future__ import annotations
+
+import copy
+
+import pytest
+
+from modules.flowfigure import layout, spec as spec_mod
+
+BASE = {
+    "layout": "published-a",
+    "screened": "Patients with ovarian epithelial cancer between January 2018 and December 2022 (n=300)",
+    "inclusion": ["Histologically confirmed diagnosis", "Complete preoperative CT"],
+    "exclusion": [{"reason": "Incomplete clinical data", "n": 30},
+                  {"reason": "Poor image quality", "n": 15}],
+    "analyzed": "255 patients enrolled (186 OEC vs 69 MCT)",
+    "splits": [{"label": "Training Cohort", "n": 178, "pp": 130, "non_pp": 48},
+               {"label": "Test Cohort", "n": 77, "pp": 56, "non_pp": 21}],
+    "analysis_under_training": [
+        "Univariate and multivariate analysis",
+        {"label": "Nomogram", "children": ["Discrimination", "Calibration", "Usefulness"]},
+    ],
+    "validation_arrow": {"from": "Test Cohort", "to": "Nomogram", "label": "Validation"},
+}
+
+
+def _spec(**changes) -> dict:
+    raw = copy.deepcopy(BASE)
+    raw.update(changes)
+    return raw
+
+
+def _geometry(raw: dict) -> dict:
+    canonical = spec_mod.normalize(raw)
+    spec_mod.validate(canonical)
+    return layout.build(canonical)
+
+
+def _box(geometry: dict, box_id: str) -> dict:
+    return next(box for box in geometry["boxes"] if box["id"] == box_id)
+
+
+def _bottom(box: dict) -> float:
+    return box["y"] + box["h"]
+
+
+def _right(box: dict) -> float:
+    return box["x"] + box["w"]
+
+
+# -- spec ---------------------------------------------------------------------
+def test_normalize_reads_analysis_steps_and_defaults_validation_arrow():
+    out = spec_mod.normalize(BASE)
+    assert out["layout"] == "published-a"
+    steps = out["analysis_under_training"]
+    assert [step["label"] for step in steps] == [
+        "Univariate and multivariate analysis", "Nomogram",
+    ]
+    assert [child["label"] for child in steps[1]["children"]] == [
+        "Discrimination", "Calibration", "Usefulness",
+    ]
+    assert out["validation_arrow"] == {
+        "from": "Test Cohort", "to": "Nomogram", "label": "Validation", "route": "straight",
+    }
+    assert spec_mod.normalize(out) == out  # 幂等
+
+
+def test_normalize_keeps_explicit_elbow_route_and_default_label():
+    out = spec_mod.normalize(_spec(validation_arrow={"to": "analysis-1", "route": "Elbow"}))
+    assert out["validation_arrow"]["route"] == "elbow"
+    assert out["validation_arrow"]["label"] == "Validation"
+    assert out["validation_arrow"]["from"] == "test"
+
+
+def test_old_specs_do_not_gain_new_keys():
+    old = {key: value for key, value in BASE.items()
+           if key not in ("analysis_under_training", "validation_arrow")}
+    out = spec_mod.normalize(old)
+    assert "analysis_under_training" not in out
+    assert "validation_arrow" not in out
+
+
+@pytest.mark.parametrize("changes, match", [
+    ({"analysis_under_training": ["Univariate", "  "]}, "文字为空"),
+    ({"analysis_under_training": [{"label": "Nomogram", "children": [""]}]}, "文字为空"),
+    ({"validation_arrow": {"to": "Calibration curve"}}, "不在分析框里"),
+    ({"validation_arrow": {"from": "test"}}, "必须指向一个分析框"),
+    ({"validation_arrow": {"to": "Nomogram", "route": "curved"}}, "route="),
+    ({"analysis_under_training": None}, "需要 analysis_under_training"),
+])
+def test_validate_rejects_bad_analysis_or_arrow(changes, match):
+    canonical = spec_mod.normalize(_spec(**changes))
+    with pytest.raises(ValueError, match=match):
+        spec_mod.validate(canonical)
+
+
+# -- layout: analysis column --------------------------------------------------
+def test_analysis_boxes_stack_vertically_under_training_with_vertical_arrows():
+    geometry = _geometry(BASE)
+    train = _box(geometry, "cohort-0")
+    first = _box(geometry, "analysis-0")
+    nomogram = _box(geometry, "analysis-1")
+    train_cx = train["x"] + train["w"] / 2
+    for box in (first, nomogram):
+        assert box["x"] + box["w"] / 2 == pytest.approx(train_cx)
+    assert first["y"] > _bottom(train)
+    assert nomogram["y"] > _bottom(first)
+    arrows = [edge for edge in geometry["edges"] if edge["kind"] == "arrow"]
+    assert any(
+        edge["a"][0] == pytest.approx(train_cx) and edge["b"][0] == pytest.approx(train_cx)
+        and edge["a"][1] == pytest.approx(_bottom(train)) and edge["b"][1] == pytest.approx(first["y"])
+        for edge in arrows
+    )
+    assert layout.box_overlaps(geometry["boxes"]) == []
+
+
+def test_nomogram_children_share_one_row_with_equal_height_and_straight_links():
+    geometry = _geometry(BASE)
+    nomogram = _box(geometry, "analysis-1")
+    children = [_box(geometry, f"analysis-1-child-{i}") for i in range(3)]
+    assert len({round(child["y"], 6) for child in children}) == 1
+    assert len({round(child["h"], 6) for child in children}) == 1
+    assert children[0]["x"] < children[1]["x"] < children[2]["x"]
+    assert children[0]["y"] > _bottom(nomogram)
+    parent_cx = nomogram["x"] + nomogram["w"] / 2
+    for child in children:
+        assert any(
+            edge["kind"] == "arrow"
+            and edge["a"][0] == pytest.approx(parent_cx)
+            and edge["a"][1] == pytest.approx(_bottom(nomogram))
+            and edge["b"][1] == pytest.approx(child["y"])
+            for edge in geometry["edges"]
+        )
+
+
+def test_page_height_includes_analysis_rows():
+    with_analysis = _geometry(BASE)
+    without = _geometry({key: value for key, value in BASE.items()
+                         if key not in ("analysis_under_training", "validation_arrow")})
+    child_bottom = max(_bottom(_box(with_analysis, f"analysis-1-child-{i}")) for i in range(3))
+    assert with_analysis["page_in"][1] > without["page_in"][1]
+    assert with_analysis["page_in"][1] >= child_bottom
+
+
+# -- layout: Validation arrow routes ------------------------------------------
+def test_straight_validation_arrow_is_one_segment_clear_of_boxes():
+    geometry = _geometry(BASE)
+    test = _box(geometry, "cohort-1")
+    nomogram = _box(geometry, "analysis-1")
+    arrow = geometry["edges"][-1]
+    assert arrow["kind"] == "arrow"
+    # 终点落在 Nomogram 右边，起点落在 Test Cohort 边上
+    assert arrow["b"][0] == pytest.approx(_right(nomogram))
+    assert arrow["b"][1] == pytest.approx(nomogram["y"] + nomogram["h"] / 2)
+    assert arrow["a"][1] == pytest.approx(_bottom(test)) or arrow["a"][0] == pytest.approx(test["x"])
+    assert arrow["b"][0] < arrow["a"][0] and arrow["b"][1] > arrow["a"][1]
+    for box in geometry["boxes"]:
+        if box["id"] in ("cohort-1", "analysis-1"):
+            continue
+        assert not layout._segment_hits_box(arrow["a"], arrow["b"], box), box["id"]
+    # 直线走法没有直角折点：Test 底中点下方没有竖直线
+    test_cx = test["x"] + test["w"] / 2
+    assert not any(
+        edge["kind"] == "line" and edge["a"][0] == pytest.approx(test_cx)
+        and edge["a"][1] == pytest.approx(_bottom(test))
+        for edge in geometry["edges"]
+    )
+    labels = [label for label in geometry["labels"] if label["id"] == "validation-arrow-label"]
+    assert [label["text"] for label in labels] == ["Validation"]
+    assert not any("穿过框" in warning for warning in geometry["warnings"])
+
+
+def test_elbow_validation_arrow_goes_down_then_left_only_when_requested():
+    geometry = _geometry(_spec(validation_arrow={"to": "Nomogram", "route": "elbow"}))
+    test = _box(geometry, "cohort-1")
+    nomogram = _box(geometry, "analysis-1")
+    test_cx = test["x"] + test["w"] / 2
+    mid_y = nomogram["y"] + nomogram["h"] / 2
+    down = geometry["edges"][-2]
+    left = geometry["edges"][-1]
+    assert down["kind"] == "line"
+    assert down["a"] == pytest.approx([test_cx, _bottom(test)])
+    assert down["b"] == pytest.approx([test_cx, mid_y])
+    assert left["kind"] == "arrow"
+    assert left["a"] == pytest.approx([test_cx, mid_y])
+    assert left["b"] == pytest.approx([_right(nomogram), mid_y])
+    labels = [label for label in geometry["labels"] if label["id"] == "validation-arrow-label"]
+    assert [label["text"] for label in labels] == ["Validation"]
+    assert _right(nomogram) < labels[0]["x"] < test_cx
+    assert layout.box_overlaps(geometry["boxes"]) == []
+
+
+def test_custom_validation_label_is_used():
+    geometry = _geometry(_spec(validation_arrow={"to": "Nomogram", "label": "Internal validation"}))
+    labels = [label["text"] for label in geometry["labels"] if label["id"] == "validation-arrow-label"]
+    assert labels == ["Internal validation"]
+
+
+def test_no_validation_arrow_when_not_given():
+    raw = {key: value for key, value in BASE.items() if key != "validation_arrow"}
+    geometry = _geometry(raw)
+    assert "analysis-1" in {box["id"] for box in geometry["boxes"]}
+    assert not any(label["id"] == "validation-arrow-label" for label in geometry["labels"])
+
+
+# -- 默认决定：分析步骤与 pipeline 横排同时给出时，只画竖排分析步骤 -----------------
+def test_analysis_steps_suppress_horizontal_pipeline_row():
+    raw = _spec(pipeline={"steps": [
+        {"kind": "lasso_logistic", "enabled": True},
+        {"kind": "roc", "enabled": True},
+    ]})
+    ids = {box["id"] for box in _geometry(raw)["boxes"]}
+    assert {"analysis-0", "analysis-1"} <= ids
+    assert not any(box_id.startswith("step-") for box_id in ids)
+
+
+# -- 旧版式不受影响 -------------------------------------------------------------
+def test_without_analysis_published_pipeline_and_expanded_are_unchanged():
+    published = {
+        "screened": "458 patients screened (January 2020 to December 2024)",
+        "inclusion": ["Histologically confirmed carcinoma"],
+        "exclusion": [{"reason": "Incomplete imaging", "n": 20}],
+        "analyzed": "438 patients analyzed",
+        "splits": [{"label": "Training Cohort", "n": 300}, {"label": "Validation Cohort", "n": 138}],
+    }
+    ids = [box["id"] for box in _geometry(published)["boxes"]]
+    assert ids == ["screened", "inclusion", "exclusion", "cohort-0", "cohort-1"]
