@@ -13,8 +13,10 @@ TOOLS = Path(__file__).resolve().parents[2] / "tools" / "draw-flowchart"
 if str(TOOLS) not in sys.path:
     sys.path.insert(0, str(TOOLS))
 
-import draw_strobe_flow as published  # noqa: E402
 import draw_strobe_flow_expanded as expanded  # noqa: E402
+
+from modules.flowfigure import audit as audit_mod  # noqa: E402
+from modules.flowfigure import cli  # noqa: E402
 
 from modules.flowfigure import spec as spec_mod  # noqa: E402
 
@@ -120,14 +122,14 @@ def test_expanded_pdf_is_vector(tmp_path):
 def test_bad_spec_raises_and_writes_nothing(tmp_path):
     bad = {**MIN_SPEC, "screened": "Eligible patients (n = 999)"}
     out = tmp_path / "bad.png"
-    with pytest.raises(published.AuditError, match="n-audit"):
+    with pytest.raises(audit_mod.AuditError, match="n-audit"):
         expanded.draw_expanded_strobe(bad, out, audit_n=True)
     assert not out.exists()
 
 
 def test_published_a_render_hits_target_width(tmp_path):
     out = tmp_path / "a.png"
-    published.draw_strobe_flow(PUBLISHED, out, audit=True)
+    cli.render_spec(PUBLISHED, out, audit=True)
     image, content_fraction, right_blank = _measure(out)
     width_cm = image.size[0] / 300 * 2.54
     assert width_cm == pytest.approx(spec_mod.TARGET_WIDTH_CM, abs=0.05)
@@ -198,14 +200,14 @@ def layout_build(spec):
 
 @pytest.mark.parametrize('route', [None, 'elbow'])
 def test_draw_strobe_flow_draws_default_a_with_both_validation_routes(tmp_path, route):
-    '''入口 published-a 闸放行带分析步骤的 published-a spec；直线与直角都出 PNG + PDF。'''
+    '''共享 CLI 画出带分析步骤的 published-a spec；直线与直角都出 PNG + PDF。'''
     spec = dict(DEFAULT_A)
     if route:
         spec['validation_arrow'] = {**DEFAULT_A['validation_arrow'], 'route': route}
     png = tmp_path / f'default_a_{route or "straight"}.png'
     pdf = tmp_path / f'default_a_{route or "straight"}.pdf'
-    published.draw_strobe_flow(spec, png, audit=True)
-    published.draw_strobe_flow(spec, pdf, audit=True)
+    cli.render_spec(spec, png, audit=True)
+    cli.render_spec(spec, pdf, audit=True)
     image = Image.open(png)
     assert image.info['dpi'][0] == pytest.approx(300, abs=1)
     assert pdf.read_bytes()[:4] == b'%PDF'
@@ -222,8 +224,8 @@ def test_old_published_a_without_analysis_keeps_enrolment_only_geometry(tmp_path
     '''
     png = tmp_path / 'published.png'
     pdf = tmp_path / 'published.pdf'
-    published.draw_strobe_flow(PUBLISHED, png, audit=True)
-    published.draw_strobe_flow(PUBLISHED, pdf, audit=True)
+    cli.render_spec(PUBLISHED, png, audit=True)
+    cli.render_spec(PUBLISHED, pdf, audit=True)
     assert png.is_file() and png.stat().st_size > 0
     assert pdf.read_bytes()[:4] == b'%PDF'
     geometry = layout_build(PUBLISHED)
