@@ -169,3 +169,65 @@ def test_cli_returns_nonzero_and_writes_nothing_on_audit_failure(tmp_path):
     out = tmp_path / "bad.png"
     assert expanded.main(["--json", str(spec_path), "--out", str(out)]) == 1
     assert not out.exists()
+
+
+
+# -- 新默认 A（study workflow，t3377u）------------------------------------------
+DEFAULT_A = {
+    'layout': 'published-a',
+    'screened': 'Patients with ovarian epithelial cancer between January 2018 and December 2022 (n=300)',
+    'inclusion': ['Histologically confirmed diagnosis', 'Complete preoperative CT'],
+    'exclusion': [{'reason': 'Incomplete clinical data', 'n': 30},
+                  {'reason': 'Poor image quality', 'n': 15}],
+    'analyzed': '255 patients enrolled (186 OEC vs 69 MCT)',
+    'splits': [{'label': 'Training Cohort', 'n': 178, 'pp': 130, 'non_pp': 48},
+               {'label': 'Test Cohort', 'n': 77, 'pp': 56, 'non_pp': 21}],
+    'analysis_under_training': [
+        'Univariate and multivariate analysis',
+        {'label': 'Nomogram', 'children': ['Discrimination', 'Calibration', 'Usefulness']},
+    ],
+    'validation_arrow': {'from': 'Test Cohort', 'to': 'Nomogram'},
+}
+
+
+def layout_build(spec):
+    from modules.flowfigure import layout
+
+    return layout.build(spec_mod.normalize(spec))
+
+
+@pytest.mark.parametrize('route', [None, 'elbow'])
+def test_draw_strobe_flow_draws_default_a_with_both_validation_routes(tmp_path, route):
+    '''入口 published-a 闸放行带分析步骤的 published-a spec；直线与直角都出 PNG + PDF。'''
+    spec = dict(DEFAULT_A)
+    if route:
+        spec['validation_arrow'] = {**DEFAULT_A['validation_arrow'], 'route': route}
+    png = tmp_path / f'default_a_{route or "straight"}.png'
+    pdf = tmp_path / f'default_a_{route or "straight"}.pdf'
+    published.draw_strobe_flow(spec, png, audit=True)
+    published.draw_strobe_flow(spec, pdf, audit=True)
+    image = Image.open(png)
+    assert image.info['dpi'][0] == pytest.approx(300, abs=1)
+    assert pdf.read_bytes()[:4] == b'%PDF'
+    ids = {box['id'] for box in layout_build(spec)['boxes']}
+    assert {'analysis-0', 'analysis-1', 'analysis-1-child-2'} <= ids
+    labels = [lb['text'] for lb in layout_build(spec)['labels'] if lb['id'] == 'validation-arrow-label']
+    assert labels == ['Validation']
+
+
+def test_old_published_a_without_analysis_keeps_enrolment_only_geometry(tmp_path):
+    '''不带分析步骤的旧 published-a 仍只画入组框，不新增分析框或 Validation 标签。
+
+    不比对像素哈希：同一渲染在本机 matplotlib 3.10 与 CI matplotlib 3.11 上的像素不同。
+    '''
+    png = tmp_path / 'published.png'
+    pdf = tmp_path / 'published.pdf'
+    published.draw_strobe_flow(PUBLISHED, png, audit=True)
+    published.draw_strobe_flow(PUBLISHED, pdf, audit=True)
+    assert png.is_file() and png.stat().st_size > 0
+    assert pdf.read_bytes()[:4] == b'%PDF'
+    geometry = layout_build(PUBLISHED)
+    ids = [box['id'] for box in geometry['boxes']]
+    assert ids == ['screened', 'inclusion', 'exclusion', 'cohort-0', 'cohort-1']
+    assert not any(str(box_id).startswith('analysis-') for box_id in ids)
+    assert not any(label['id'] == 'validation-arrow-label' for label in geometry['labels'])

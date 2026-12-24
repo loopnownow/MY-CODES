@@ -1,9 +1,13 @@
 # -*- coding: utf-8 -*-
-"""Published STROBE Figure 1 — patient selection flowchart (type A).
+"""Figure 1 — default type A study workflow (STROBE enrolment + analysis under the split).
 
 兼容入口：``python draw_strobe_flow.py --json spec.json --out Figure1_flow.png``。
 实际实现已收敛到 ``modules.flowfigure``（spec v2 / layout / render_mpl / cli）；
-本脚本只做参数转发，强制 published-a 版式。
+本脚本只做参数转发，只接受来源标记为 published-a 的 spec。
+spec 带 analysis_under_training 时，在 Training Cohort 下继续竖排分析步骤，
+并由 Test Cohort 引出标为 Validation 的箭头进入评估框（validation_arrow.route：
+straight 默认直线；elbow 投稿老版直角，先向下再向左）。不带分析步骤时，
+仍画停在 Training Cohort / Test Cohort 的旧入组版式。
 
 版式：目标宽 16.0 cm、Arial 12 pt、PNG 300 dpi + 矢量 PDF；n-audit fail-closed。
 """
@@ -20,11 +24,14 @@ from modules.flowfigure import cli  # noqa: E402
 from modules.flowfigure import spec as spec_mod  # noqa: E402
 from modules.flowfigure.audit import AuditError  # noqa: E402
 
-DESCRIPTION = "Draw published STROBE Figure 1 (patient selection; no pipeline row)"
+DESCRIPTION = (
+    "Draw default type A Figure 1 (STROBE enrolment; analysis steps under Training "
+    "and a Validation arrow from Test when the spec has them)"
+)
 
 
 def draw_strobe_flow(spec: dict, out_path, audit: bool = True) -> Path:
-    """Programmatic entry（兼容）：强制 published-a 版式，失败抛异常且不落盘。"""
+    """Programmatic entry（兼容）：只接受 published-a 来源标记，失败抛异常且不落盘。"""
     return cli.render_spec(
         spec, out_path, audit=audit, expected_layout=spec_mod.LAYOUT_PUBLISHED,
     )
