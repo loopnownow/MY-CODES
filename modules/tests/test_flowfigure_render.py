@@ -215,15 +215,19 @@ def test_draw_strobe_flow_draws_default_a_with_both_validation_routes(tmp_path, 
     assert labels == ['Validation']
 
 
-def test_old_published_a_without_analysis_is_pixel_identical_to_baseline(tmp_path):
-    '''不带分析步骤的旧 published-a：与基线 11b4307 的 draw_strobe_flow 渲染逐像素一致。'''
-    import hashlib
+def test_old_published_a_without_analysis_keeps_enrolment_only_geometry(tmp_path):
+    '''不带分析步骤的旧 published-a 仍只画入组框，不新增分析框或 Validation 标签。
 
-    out = tmp_path / 'published.png'
-    published.draw_strobe_flow(PUBLISHED, out, audit=True)
-    pixels = np.asarray(Image.open(out).convert('L'))
-    digest = hashlib.sha256(pixels.tobytes() + str(pixels.shape).encode()).hexdigest()
-    assert digest == BASELINE_PUBLISHED_PIXELS_SHA256
-
-
-BASELINE_PUBLISHED_PIXELS_SHA256 = 'ef49b0deaa4214ed8a05e8dd6741158fe95edeaee558df6a3dd1e76657bfbe83'
+    不比对像素哈希：同一渲染在本机 matplotlib 3.10 与 CI matplotlib 3.11 上的像素不同。
+    '''
+    png = tmp_path / 'published.png'
+    pdf = tmp_path / 'published.pdf'
+    published.draw_strobe_flow(PUBLISHED, png, audit=True)
+    published.draw_strobe_flow(PUBLISHED, pdf, audit=True)
+    assert png.is_file() and png.stat().st_size > 0
+    assert pdf.read_bytes()[:4] == b'%PDF'
+    geometry = layout_build(PUBLISHED)
+    ids = [box['id'] for box in geometry['boxes']]
+    assert ids == ['screened', 'inclusion', 'exclusion', 'cohort-0', 'cohort-1']
+    assert not any(str(box_id).startswith('analysis-') for box_id in ids)
+    assert not any(label['id'] == 'validation-arrow-label' for label in geometry['labels'])
