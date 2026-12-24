@@ -20,7 +20,7 @@
 | `lit-fulltext/` | OA 全文批量取回（Unpaywall / PMC / EuropePMC / OpenAlex / Crossref / arXiv） | `fetch.py`；付费墙只写 `manual_needed.txt`；`LICENSE_NOTE.txt` 记上游 |
 | `manuscript-qc/` | 稿面 QC 检测器：改写保真（数字/引用不漂移）、句长多样性与 Introduction/Discussion 引用覆盖/配额 | `check_rewrite_fidelity.py`、`check_sentence_variety.py`、`check_citation_coverage.py`；离线、stdlib；`--json` 输出机器可读结果 |
 | `vocab-harvest/` | 语料措辞计数：重建 IMRAD 段落层、统计句首/句尾短语；另含 glossary 索引生成器 | `harvest_sections.py`、`harvest_write_phrases.py`、`sync_glossary_index.py`；需 `GLOSSARY_ROOT`（`<GROK_ROOT>\_Library\glossary`，读 `banks\paras.jsonl`）与 `SKILLS_ROOT`（ban 词表），缺则 exit 1；`sync_glossary_index.py` 默认 dry-run，`--apply` 才写回 `index.csv` |
-| `draw-flowchart/` | STROBE 流程图生成（type A published / type A′ expanded；`--json` + `--out`，n-audit 缺数即非零） | `draw_strobe_flow.py`、`draw_strobe_flow_expanded.py`；项目常量留在课题 `ref/figure1_strobe.json` |
+| `draw-flowchart/` | STROBE 流程图生成（type B expanded；`--json` + `--out`，n-audit 缺数即非零）。默认 A 走 `python -m modules.flowfigure.cli`。`draw_strobe_flow.py` 已退役 | `draw_strobe_flow_expanded.py`；项目常量留在课题 `ref/figure1_strobe.json` |
 | `visualization/` | 技能树可视化编译器（registry / runtime-flow / gates / ARCHITECTURE → typed IR → HTML） | `gen_visualization.py`；需 `SKILLS_ROOT`/`MY_SKILLS`，输出用 `--out` 或 `MY_SKILLS_VIZ_OUT`；需 `pyyaml` |
 | `lab-ste/` | Lab-STE 规范英文正例检查与单文件 `spec.html` 构建（数据在技能树 `05_manuscript/advanced/lab-ste/`） | `check_spec_examples.py`、`build_spec_html.py`；需 `SKILLS_ROOT`/`MY_SKILLS`，缺数据即非零退出；`build_spec_html.py` 需 `pyyaml` |
 | `stats-analysis/` | 统计假设程序化检查（正态性 / 方差 / 离群点） | `assumption_checks.py`；离线、stdlib |
