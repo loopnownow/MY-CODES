@@ -20,6 +20,7 @@ canonical 结构::
                               "label": str?, "items": [str]?}]},
       "analysis_under_training": [{"id": "analysis-0", "label": str,
                                    "children": [{"id": "analysis-0-child-0", "label": str}]}],
+      "analysis_anchor": "training" | "all",
       "validation_arrow": {"from": "test", "to": str, "label": "Validation",
                            "route": "straight" | "elbow"} | None,
       "pos_name": str,
@@ -37,6 +38,10 @@ v3：旧 pipeline 布尔键 -> 默认 steps；study 的 included_n -> included�
 到评估框的箭头（``label`` 默认 Validation；``route`` 默认 ``straight`` 直线，
 ``elbow`` 为投稿老版直角：先向下再向左）。两键只在给出时写入 canonical，
 旧 spec 的归一结果不变。
+
+``analysis_anchor`` 可选（默认 ``training``）：``training`` 保持旧行为（挂在 Training Cohort
+下方）；``all`` 把同一列分析步骤挂在所有 cohort/outcome 框下方，每个源框各一条直线箭头进入
+首个分析框。用于没有 train/test 划分、只有 outcome arms 的研究流程图。
 """
 from __future__ import annotations
 
@@ -78,6 +83,8 @@ EXPLAIN_KEYS = ("dag", "mediation")
 BALANCE_KEYS = ("downsample", "smote")
 # 新默认 A：分析步骤与 Validation 箭头
 ANALYSIS_KEY = "analysis_under_training"
+ANALYSIS_ANCHOR_KEY = "analysis_anchor"
+ANALYSIS_ANCHORS = ("training", "all")
 VALIDATION_ARROW_KEY = "validation_arrow"
 VALIDATION_ARROW_LABEL = "Validation"
 VALIDATION_ROUTES = ("straight", "elbow")
@@ -94,7 +101,7 @@ _REPLACED_KEYS = {
     "training", "test", "validation", "included_positive", "included_negative",
     "included_positive_label", "included_negative_label", "balance", "balance_n",
     "lasso", "models", "metrics", "explain", "included", "external",
-    "analysis_under_training", "validation_arrow",
+    "analysis_under_training", "validation_arrow", "analysis_anchor",
 }
 _ENTRY_REBUILT = {
     "id", "label", "n", "pp", "non_pp", "n_n", "pp_n", "non_pp_n",
@@ -577,6 +584,24 @@ def _validation_arrow(src: dict) -> dict | None:
     return item
 
 
+def _analysis_anchor(src: dict) -> str | None:
+    """analysis_anchor -> 'training' | 'all'；未给出返回 None。"""
+    raw = src.get(ANALYSIS_ANCHOR_KEY)
+    if raw in (None, "", []):
+        return None
+    if not isinstance(raw, str):
+        raise ValueError(
+            f"spec.{ANALYSIS_ANCHOR_KEY} 必须是字符串（{' 或 '.join(ANALYSIS_ANCHORS)}）"
+        )
+    value = raw.strip().lower()
+    if value not in ANALYSIS_ANCHORS:
+        raise ValueError(
+            f"spec.{ANALYSIS_ANCHOR_KEY}={raw!r} 非法；必须是 "
+            f"{' 或 '.join(ANALYSIS_ANCHORS)}"
+        )
+    return value
+
+
 def analysis_box_ids(spec: dict) -> dict[str, str]:
     """分析框可引用名 -> box id：id 与 label 都可引用（先到先得）。"""
     names: dict[str, str] = {}
@@ -613,6 +638,11 @@ def normalize(raw) -> dict:
         out[ANALYSIS_KEY] = analysis
     else:
         out.pop(ANALYSIS_KEY, None)
+    anchor = _analysis_anchor(src)
+    if anchor is not None:
+        out[ANALYSIS_ANCHOR_KEY] = anchor
+    else:
+        out.pop(ANALYSIS_ANCHOR_KEY, None)
     arrow = _validation_arrow(src)
     if arrow is not None:
         out[VALIDATION_ARROW_KEY] = arrow
@@ -710,6 +740,20 @@ def validate(spec: dict) -> None:
             analysis_ids.append(str(child.get("id") or ""))
     if analysis and (len(set(analysis_ids)) != len(analysis_ids) or "" in analysis_ids):
         raise ValueError(f"{ANALYSIS_KEY} 的 id 必须唯一且非空")
+
+    anchor = spec.get(ANALYSIS_ANCHOR_KEY)
+    if anchor is not None:
+        if anchor not in ANALYSIS_ANCHORS:
+            raise ValueError(
+                f"spec.{ANALYSIS_ANCHOR_KEY}={anchor!r} 非法；必须是 "
+                f"{' 或 '.join(ANALYSIS_ANCHORS)}"
+            )
+        if not analysis:
+            raise ValueError(f"spec.{ANALYSIS_ANCHOR_KEY} 需要 {ANALYSIS_KEY}")
+        if anchor == "all" and not (spec.get("cohorts") or []):
+            raise ValueError(
+                f"spec.{ANALYSIS_ANCHOR_KEY}=all 需要至少一个 cohorts/splits 框"
+            )
 
     arrow = spec.get(VALIDATION_ARROW_KEY)
     if arrow not in (None, {}):
