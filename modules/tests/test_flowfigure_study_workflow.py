@@ -49,6 +49,10 @@ def _bottom(box: dict) -> float:
     return box["y"] + box["h"]
 
 
+def _cx(box: dict) -> float:
+    return box["x"] + box["w"] / 2
+
+
 def _right(box: dict) -> float:
     return box["x"] + box["w"]
 
@@ -230,3 +234,70 @@ def test_without_analysis_published_pipeline_and_expanded_are_unchanged():
     }
     ids = [box["id"] for box in _geometry(published)["boxes"]]
     assert ids == ["screened", "inclusion", "exclusion", "cohort-0", "cohort-1"]
+
+
+# -- outcome arms（无 train/test）也可以挂分析层 ------------------------------------
+OUTCOME_ARMS = {
+    "screened": "Patients assessed for eligibility (n = 590)",
+    "inclusion": ["All consecutive patients"],
+    "exclusion": [{"reason": "No patients excluded", "n": 0}],
+    "included": {"text": "Patients included", "n": 590},
+    "splits": [{"label": "Any STI", "n": 397}, {"label": "No STI", "n": 193}],
+    "analysis_under_training": [
+        {
+            "label": "Univariable and multivariable logistic regression (n = 589)",
+            "children": [
+                "Firth penalized logistic regression (n = 589)",
+                "Marital-status sensitivity analysis (n = 100)",
+            ],
+        }
+    ],
+    "analysis_anchor": "all",
+}
+
+
+def test_outcome_arms_anchor_analysis_and_draw_from_each_arm():
+    out = spec_mod.normalize(OUTCOME_ARMS)
+    assert out["analysis_anchor"] == "all"
+    assert spec_mod.normalize(out) == out  # 幂等
+    geometry = layout.build(out)
+    arms = [_box(geometry, "cohort-0"), _box(geometry, "cohort-1")]
+    main = _box(geometry, "analysis-0")
+    children = [_box(geometry, "analysis-0-child-0"), _box(geometry, "analysis-0-child-1")]
+    assert main["y"] > max(_bottom(arm) for arm in arms)
+    arm_centers = [_cx(arm) for arm in arms]
+    assert _cx(main) == pytest.approx(sum(arm_centers) / 2)
+    arrows = [edge for edge in geometry["edges"] if edge["kind"] == "arrow"]
+    for arm in arms:
+        assert any(
+            edge["a"][0] == pytest.approx(_cx(arm))
+            and edge["a"][1] == pytest.approx(_bottom(arm))
+            and edge["b"][1] == pytest.approx(main["y"])
+            for edge in arrows
+        )
+    assert all(child["y"] > _bottom(main) for child in children)
+    assert len({round(child["y"], 6) for child in children}) == 1
+    assert layout.box_overlaps(geometry["boxes"]) == []
+
+
+def test_explicit_training_anchor_matches_default_geometry():
+    implicit = _geometry(BASE)
+    explicit = _geometry(_spec(analysis_anchor="training"))
+    assert implicit["page_in"] == explicit["page_in"]
+    assert [box["id"] for box in implicit["boxes"]] == [box["id"] for box in explicit["boxes"]]
+    assert [box["lines"] for box in implicit["boxes"]] == [box["lines"] for box in explicit["boxes"]]
+
+
+def test_invalid_analysis_anchor_is_rejected():
+    with pytest.raises(ValueError, match="analysis_anchor"):
+        spec_mod.normalize(_spec(analysis_anchor="arms"))
+
+    raw = _spec(analysis_anchor="all")
+    raw.pop("analysis_under_training")
+    with pytest.raises(ValueError, match="需要 analysis_under_training"):
+        spec_mod.validate(spec_mod.normalize(raw))
+
+    raw = _spec(analysis_anchor="all")
+    raw.pop("splits")
+    with pytest.raises(ValueError, match="cohorts/splits"):
+        spec_mod.validate(spec_mod.normalize(raw))

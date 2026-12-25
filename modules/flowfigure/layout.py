@@ -402,24 +402,41 @@ def _segment_hits_box(a, b, box: dict, tol: float = 1e-6) -> bool:
     return t_max - t_min > 1e-6
 
 
-def _draw_analysis(g: "_Geo", canonical: dict, cohort_boxes: list[tuple[dict, dict]],
-                   fs: float) -> tuple[dict[str, dict], float]:
-    """Training Cohort 下方竖排分析框；返回 (box id -> box, 分析区底部)。"""
-    steps = canonical.get(spec_mod.ANALYSIS_KEY) or []
+def _analysis_sources(canonical: dict, cohort_boxes: list[tuple[dict, dict]]) -> list[dict]:
+    """分析列挂在哪些队列框下方：默认 Training Cohort；analysis_anchor=all 取全部 cohort。"""
+    anchor = canonical.get(spec_mod.ANALYSIS_ANCHOR_KEY) or "training"
+    if anchor == "all":
+        sources = [box for _cohort, box in cohort_boxes]
+        if not sources:
+            raise ValueError("analysis_anchor=all 需要至少一个队列框")
+        return sources
     train_box = _find_split_box(cohort_boxes, "training")
     if train_box is None:
         raise ValueError("analysis_under_training 需要 Training Cohort 队列框")
-    center = _cx(train_box)
-    cursor = _bottom(train_box)
+    return [train_box]
+
+
+def _draw_analysis(g: "_Geo", canonical: dict, cohort_boxes: list[tuple[dict, dict]],
+                   fs: float) -> tuple[dict[str, dict], float]:
+    """队列框下方竖排分析框；返回 (box id -> box, 分析区底部)。"""
+    steps = canonical.get(spec_mod.ANALYSIS_KEY) or []
+    sources = _analysis_sources(canonical, cohort_boxes)
+    center = sum(_cx(box) for box in sources) / len(sources)
+    cursor = max(_bottom(box) for box in sources)
     boxes: dict[str, dict] = {}
     bottom = cursor
-    for step in steps:
+    for index, step in enumerate(steps):
         top = cursor + ANALYSIS_GAP
-        g.arrow((center, cursor), (center, top))
         default = _wrap_block(str(step.get("label") or ""), 30)
         body, w, h, manual = _box_text(canonical, step["id"], default, fs, 4.2, 30)
         box = g.box(center - w / 2, top, w, h, body, step["id"], fs, "center", manual)
         boxes[step["id"]] = box
+        # 首个分析框：每个来源队列框各一条直线箭头；后续步骤：上一框底部一条竖直箭头。
+        if index == 0:
+            for source in sources:
+                g.arrow((_cx(source), _bottom(source)), (center, top))
+        else:
+            g.arrow((center, cursor), (center, top))
         cursor = _bottom(box)
         children = step.get("children") or []
         if children:
