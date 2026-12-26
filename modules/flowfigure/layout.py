@@ -7,9 +7,10 @@ downsample -> cohorts（与臂同数同 n 且无降采样的臂不重复画队�
 
 新默认 A（study workflow，t3377u）：canonical 带 analysis_under_training 时，在
 Training Cohort 正下方竖排分析框（框间竖直直线箭头）；有 children 的步骤在其下一行
-横排等高子框，父 -> 子直线箭头。validation_arrow 从 Test Cohort 画到评估框：
-route=straight（默认）为一条直线；route=elbow 为投稿老版直角（先向下再向左），
-箭头旁标 label（默认 Validation）。分析步骤存在时不叠加 pipeline 横排方法行。
+横排等高子框，父 -> 子经正交总线箭头。validation_arrow 从 Test Cohort 画到评估框：
+默认 / route=elbow 为水平-垂直直角折线；route=straight 只在两端对齐时合法，否则报错。
+所有 connector（arrow / line / dashed）只允许水平或垂直段；几何层与渲染层都会
+fail-closed 检查斜线和穿框。分析步骤存在时不叠加 pipeline 横排方法行。
 
 筛选列（inclusion/exclusion）画在右侧，但它同样会推进竖直游标：有筛选列、无 included/arms
 时，队列行排在 exclusion 框**下方**，不再与 criteria 框同排相压。
@@ -54,16 +55,22 @@ CHILD_GAP = 0.22  # Nomogram 子框横排间距
 CHILD_DROP = 0.40  # 父框底 -> 子框顶
 STEM_MIN = 0.70
 OVERLAP_TOL_IN = 1e-3  # 0.025 mm：真重叠才算冲突，贴边不算
+ORTHO_TOL_IN = 1e-6
 PAGE_TARGET_IN = spec_mod.TARGET_WIDTH_CM / spec_mod.CM_PER_INCH
 PAGE_MAX_CM = spec_mod.MAX_WIDTH_CM
 PAGE_MARGIN_IN = spec_mod.MARGIN_IN
 CHAIN_MAX_IN = PAGE_TARGET_IN - 2 * PAGE_MARGIN_IN
+ANALYSIS_TEXT_WIDTH = 52
 
 _N_EQ = re.compile(r"\bn\s*=\s*(\d+)\b", re.I)
 
 
 class OverlapError(ValueError):
     """框体重叠：几何层 fail-closed，调用方不得落盘。"""
+
+
+class EdgeGeometryError(ValueError):
+    """Connector 斜线/穿框：几何层或渲染层 fail-closed，调用方不得落盘。"""
 
 
 def box_overlaps(boxes: list[dict], tol: float = OVERLAP_TOL_IN) -> list[tuple[str, str, float]]:
@@ -315,6 +322,8 @@ class _Geo:
     def finish(self, layout: str) -> dict:
         page_w, page_h, scale = self.fit_page()
         assert_no_overlap(self.boxes, str(layout or ""))
+        assert_orthogonal_edges(self.edges)
+        assert_edges_clear_of_boxes(self.edges, self.boxes)
         return {
             "layout": layout,
             "page_in": [page_w, page_h],
@@ -402,6 +411,89 @@ def _segment_hits_box(a, b, box: dict, tol: float = 1e-6) -> bool:
     return t_max - t_min > 1e-6
 
 
+def assert_orthogonal_edges(edges: list[dict]) -> None:
+    """每条 connector 必须是水平或垂直段；斜线立即报错。"""
+    for edge in edges:
+        a, b = edge.get("a"), edge.get("b")
+        if a is None or b is None:
+            raise EdgeGeometryError(f"edge {edge.get('id')!r} 缺少 a/b 坐标")
+        dx = abs(float(b[0]) - float(a[0]))
+        dy = abs(float(b[1]) - float(a[1]))
+        if dx > ORTHO_TOL_IN and dy > ORTHO_TOL_IN:
+            raise EdgeGeometryError(
+                f"non-orthogonal edge {edge.get('id')!r}: "
+                f"a={tuple(a)} b={tuple(b)} (dx={dx:.6g}, dy={dy:.6g})"
+            )
+
+
+def assert_edges_clear_of_boxes(edges: list[dict], boxes: list[dict]) -> None:
+    """水平/垂直段不得穿过任何框体内部（端点贴边允许）。"""
+    for edge in edges:
+        a, b = edge.get("a"), edge.get("b")
+        if a is None or b is None:
+            continue
+        if abs(float(b[0]) - float(a[0])) <= ORTHO_TOL_IN and abs(float(b[1]) - float(a[1])) <= ORTHO_TOL_IN:
+            continue
+        for box in boxes:
+            if _segment_hits_box(a, b, box):
+                raise EdgeGeometryError(
+                    f"edge {edge.get('id')!r} from {tuple(a)} to {tuple(b)} "
+                    f"crosses box {box.get('id')!r}"
+                )
+
+
+def validate_geometry(geometry: dict) -> None:
+    """渲染前复核正交与穿框；不重新排版。"""
+    assert_orthogonal_edges(geometry.get("edges") or [])
+    assert_edges_clear_of_boxes(geometry.get("edges") or [], geometry.get("boxes") or [])
+
+
+def _fan_connect(g: "_Geo", sources: list[tuple[float, float]],
+                targets: list[tuple[float, float]], bus_y: float | None = None) -> None:
+    """父/多源 -> 子/单目标的正交连接。
+
+    单一来源且与目标中线对齐时保留一条竖直箭头。其余情况：来源竖段到
+    层间横向总线，总线再以竖直箭头进入每个目标顶边中点。
+    """
+    if not sources or not targets:
+        return
+    sources = [(float(x), float(y)) for x, y in sources]
+    targets = [(float(x), float(y)) for x, y in targets]
+    if len(sources) == 1 and len(targets) == 1:
+        (sx, sy), (tx, ty) = sources[0], targets[0]
+        if ty <= sy + ORTHO_TOL_IN:
+            raise ValueError(
+                f"orthogonal connector target must be below source: "
+                f"source_y={sy:.6g}, target_y={ty:.6g}"
+            )
+        if abs(sx - tx) <= ORTHO_TOL_IN:
+            g.arrow((sx, sy), (tx, ty))
+            return
+    max_source_y = max(y for _x, y in sources)
+    min_target_y = min(y for _x, y in targets)
+    if min_target_y <= max_source_y + ORTHO_TOL_IN:
+        raise ValueError(
+            "orthogonal bus requires target tops below all source bottoms: "
+            f"max_source_y={max_source_y:.6g}, min_target_y={min_target_y:.6g}"
+        )
+    if bus_y is None:
+        bus_y = (max_source_y + min_target_y) / 2.0
+    if not (max_source_y + ORTHO_TOL_IN < bus_y < min_target_y - ORTHO_TOL_IN):
+        raise ValueError(
+            f"orthogonal bus y={bus_y:.6g} is not strictly between "
+            f"sources ({max_source_y:.6g}) and targets ({min_target_y:.6g})"
+        )
+    for sx, sy in sources:
+        if abs(sy - bus_y) > ORTHO_TOL_IN:
+            g.line((sx, sy), (sx, bus_y))
+    xs = [x for x, _y in sources] + [x for x, _y in targets]
+    x0, x1 = min(xs), max(xs)
+    if x1 - x0 > ORTHO_TOL_IN:
+        g.line((x0, bus_y), (x1, bus_y))
+    for tx, ty in targets:
+        g.arrow((tx, bus_y), (tx, ty))
+
+
 def _analysis_sources(canonical: dict, cohort_boxes: list[tuple[dict, dict]]) -> list[dict]:
     """分析列挂在哪些队列框下方：默认 Training Cohort；analysis_anchor=all 取全部 cohort。"""
     anchor = canonical.get(spec_mod.ANALYSIS_ANCHOR_KEY) or "training"
@@ -427,14 +519,17 @@ def _draw_analysis(g: "_Geo", canonical: dict, cohort_boxes: list[tuple[dict, di
     bottom = cursor
     for index, step in enumerate(steps):
         top = cursor + ANALYSIS_GAP
-        default = _wrap_block(str(step.get("label") or ""), 30)
-        body, w, h, manual = _box_text(canonical, step["id"], default, fs, 4.2, 30)
+        default = _wrap_block(str(step.get("label") or ""), ANALYSIS_TEXT_WIDTH)
+        body, w, h, manual = _box_text(canonical, step["id"], default, fs, 4.2, ANALYSIS_TEXT_WIDTH)
         box = g.box(center - w / 2, top, w, h, body, step["id"], fs, "center", manual)
         boxes[step["id"]] = box
-        # 首个分析框：每个来源队列框各一条直线箭头；后续步骤：上一框底部一条竖直箭头。
+        # 首个分析框：多来源走共用横向总线；后续步骤：上一框底部一条竖直箭头。
         if index == 0:
-            for source in sources:
-                g.arrow((_cx(source), _bottom(source)), (center, top))
+            _fan_connect(
+                g,
+                [(_cx(source), _bottom(source)) for source in sources],
+                [(center, top)],
+            )
         else:
             g.arrow((center, cursor), (center, top))
         cursor = _bottom(box)
@@ -449,67 +544,24 @@ def _draw_analysis(g: "_Geo", canonical: dict, cohort_boxes: list[tuple[dict, di
             x = center - total / 2
             child_top = cursor + CHILD_DROP
             height = max(item[3] for item in fitted)
+            child_boxes: list[dict] = []
             for child, cbody, cw, _ch, cmanual in fitted:
                 cbox = g.box(x, child_top, cw, height, cbody, child["id"], fs, "center", cmanual)
                 boxes[child["id"]] = cbox
-                g.arrow((center, cursor), (_cx(cbox), child_top))
+                child_boxes.append(cbox)
                 x += cw + CHILD_GAP
+            _fan_connect(
+                g,
+                [(center, cursor)],
+                [(_cx(cbox), child_top) for cbox in child_boxes],
+            )
             cursor = child_top + height
         bottom = cursor
     return boxes, bottom
 
 
-def _straight_candidates(source: dict, target: dict) -> list[tuple[tuple, tuple]]:
-    """直线候选：Test 左边中点/底边中点/底边右侧 -> 评估框右边中点；底边中点 -> 评估框顶边中点。"""
-    target_mid_y = target['y'] + target['h'] / 2
-    right_mid = (_right(target), target_mid_y)
-    return [
-        ((source['x'], source['y'] + source['h'] / 2), right_mid),
-        ((_cx(source), _bottom(source)), right_mid),
-        ((_right(source) - 0.15, _bottom(source)), right_mid),
-        ((_cx(source), _bottom(source)), (_cx(target), target['y'])),
-    ]
-
-
-def _shift_analysis_left(g: "_Geo", canonical: dict, analysis_boxes: dict[str, dict],
-                        split_boxes: list[tuple[dict, dict]], first_edge: int,
-                        delta: float) -> None:
-    """把分析框（含子框）整体左移 delta，并同步连到它们的线段端点（style：改框位，不折线）。"""
-    old_rects = [_rect_of(box) for box in analysis_boxes.values()]
-    for box in analysis_boxes.values():
-        box['x'] -= delta
-    train_box = _find_split_box(split_boxes, 'training')
-    steps = canonical.get(spec_mod.ANALYSIS_KEY) or []
-    first_id = steps[0]['id'] if steps else None
-    for edge in g.edges[first_edge:]:
-        for end in ('a', 'b'):
-            point = edge[end]
-            if any(_point_on_rect(point, rect) for rect in old_rects):
-                edge[end] = [point[0] - delta, point[1]]
-    # Training 底 -> 首个分析框顶：原来是竖直线；左移后改为斜直线，仍接在首框顶边中点
-    if train_box is not None and first_id in analysis_boxes:
-        first = analysis_boxes[first_id]
-        for edge in g.edges[first_edge:]:
-            if (edge['b'][1] == first['y'] or abs(edge['b'][1] - first['y']) < 1e-9) and                     abs(edge['a'][1] - _bottom(train_box)) < 1e-9 and                     abs(edge['a'][0] - _cx(train_box)) < 1e-9:
-                edge['b'] = [_cx(first), first['y']]
-                break
-
-
-def _rect_of(box: dict) -> tuple[float, float, float, float]:
-    return (box['x'], box['y'], box['x'] + box['w'], box['y'] + box['h'])
-
-
-def _point_on_rect(point, rect, eps: float = 1e-6) -> bool:
-    x, y = point
-    x0, y0, x1, y1 = rect
-    if not (x0 - eps <= x <= x1 + eps and y0 - eps <= y <= y1 + eps):
-        return False
-    return abs(x - x0) <= eps or abs(x - x1) <= eps or abs(y - y0) <= eps or abs(y - y1) <= eps
-
-
 def _draw_validation_arrow(g: "_Geo", canonical: dict, cohort_boxes: list[tuple[dict, dict]],
-                           analysis_boxes: dict[str, dict], fs: float,
-                           analysis_top_edge: int = 0) -> None:
+                           analysis_boxes: dict[str, dict], fs: float) -> None:
     arrow = canonical.get(spec_mod.VALIDATION_ARROW_KEY)
     if not arrow:
         return
@@ -530,58 +582,68 @@ def _draw_validation_arrow(g: "_Geo", canonical: dict, cohort_boxes: list[tuple[
     if source is None:
         raise ValueError(f"validation_arrow.from={arrow.get('from')!r} 找不到对应的队列框")
     text = str(arrow.get("label") or spec_mod.VALIDATION_ARROW_LABEL)
-    route = str(arrow.get("route") or "straight")
+    route = str(arrow.get("route") or "elbow").strip().lower()
+    source_cx = _cx(source)
+    source_bottom = _bottom(source)
+    source_mid_y = source["y"] + source["h"] / 2
+    target_cx = _cx(target)
     target_mid_y = target["y"] + target["h"] / 2
     label_h = (fs / 72.0) * 1.4
 
     if route == "elbow":
-        # 投稿老版直角：Test 底中点先向下，到评估框中线高度再向左进入评估框右边
-        sx = _cx(source)
-        sy = _bottom(source)
-        if _right(target) >= sx - 0.05:
-            raise ValueError("validation_arrow route=elbow：评估框须在 Test Cohort 左侧，无法向左进入")
-        if target_mid_y <= sy + 0.05:
-            raise ValueError("validation_arrow route=elbow：评估框须在 Test Cohort 下方，无法先向下")
-        g.line((sx, sy), (sx, target_mid_y))
-        g.arrow((sx, target_mid_y), (_right(target), target_mid_y))
-        width = _line_w(text, fs)
-        g.label(((_right(target) + sx) / 2) - width / 2, target_mid_y - label_h - 0.06,
-                text, "validation-arrow-label", fs, "left")
-        return
-
-    # straight（默认）：一条直线进入评估框。候选依次试，取第一条不穿过其他框的直线；
-    # 都穿过时把分析列整体左移（每次 0.05 in），直到有一条直线不穿框（style：改框位，不折线）。
-    def hits(seg) -> list[str]:
-        return [
-            box['id'] for box in g.boxes
-            if box is not source and box is not target and _segment_hits_box(seg[0], seg[1], box)
-        ]
-
-    def pick():
-        for seg in _straight_candidates(source, target):
-            if not hits(seg) and seg[1][0] < seg[0][0] + 0.05 and seg[1][1] > seg[0][1]:
-                return seg
-        return None
-
-    chosen = pick()
-    shift = 0.0
-    while chosen is None and shift < 4.0:
-        _shift_analysis_left(g, canonical, analysis_boxes, cohort_boxes, analysis_top_edge, 0.05)
-        shift += 0.05
-        chosen = pick()
-    if chosen is None:
-        start, end = _straight_candidates(source, target)[0]
-        for box_id in hits((start, end)):
-            g.warnings.append(
-                f'validation_arrow 直线穿过框 {box_id}；请调整版式，不要折线绕行'
+        # 先向下到评估框中线，再水平进入最近侧边；评估框正下方时直接竖直到顶。
+        if target["y"] > source_bottom + 0.05 and \
+                target["x"] - 0.05 <= source_cx <= _right(target) + 0.05:
+            g.arrow((source_cx, source_bottom), (source_cx, target["y"]))
+            g.label(source_cx + 0.10, (source_bottom + target["y"]) / 2 - label_h / 2,
+                    text, "validation-arrow-label", fs, "left")
+            return
+        if target_mid_y <= source_bottom + 0.05:
+            raise ValueError(
+                "validation_arrow route=elbow：评估框须在来源下方，无法先向下"
             )
-    else:
-        start, end = chosen
-    g.arrow(start, end)
-    # 标签放在线段靠 Test 一端的右侧（约 30% 处），避开左侧分析框
-    fx = start[0] + 0.30 * (end[0] - start[0])
-    fy = start[1] + 0.30 * (end[1] - start[1])
-    g.label(fx + 0.10, fy - label_h / 2, text, "validation-arrow-label", fs, "left")
+        if _right(target) < source_cx - 0.05:
+            g.line((source_cx, source_bottom), (source_cx, target_mid_y))
+            g.arrow((source_cx, target_mid_y), (_right(target), target_mid_y))
+            width = _line_w(text, fs)
+            g.label(source_cx - width - 0.05,
+                    target["y"] - label_h - 0.05, text, "validation-arrow-label", fs, "left")
+            return
+        if target["x"] > source_cx + 0.05:
+            g.line((source_cx, source_bottom), (source_cx, target_mid_y))
+            g.arrow((source_cx, target_mid_y), (target["x"], target_mid_y))
+            width = _line_w(text, fs)
+            g.label(source_cx + 0.05,
+                    target["y"] - label_h - 0.05, text, "validation-arrow-label", fs, "left")
+            return
+        raise ValueError(
+            "validation_arrow route=elbow：评估框须在来源下方或侧方，当前位置无法用直角连接"
+        )
+
+    if route == "straight":
+        if target["y"] > source_bottom + 0.05 and \
+                abs(source_cx - target_cx) <= ORTHO_TOL_IN:
+            g.arrow((source_cx, source_bottom), (target_cx, target["y"]))
+            g.label(source_cx + 0.10, (source_bottom + target["y"]) / 2 - label_h / 2,
+                    text, "validation-arrow-label", fs, "left")
+            return
+        if abs(source_mid_y - target_mid_y) <= ORTHO_TOL_IN:
+            if _right(target) <= source["x"] + 0.05:
+                g.arrow((source["x"], source_mid_y), (_right(target), target_mid_y))
+            elif target["x"] >= _right(source) - 0.05:
+                g.arrow((_right(source), source_mid_y), (target["x"], target_mid_y))
+            else:
+                raise ValueError(
+                    "validation_arrow route=straight：来源与评估框水平重叠，无法用单条水平线连接"
+                )
+            g.label((source_cx + target_cx) / 2 - _line_w(text, fs) / 2,
+                    source_mid_y - label_h - 0.06, text, "validation-arrow-label", fs, "left")
+            return
+        raise ValueError(
+            "validation_arrow route=straight：来源与评估框未对齐，禁止斜线；请改用 route=elbow"
+        )
+
+    raise ValueError(f"validation_arrow.route={route!r} 非法；必须是 straight 或 elbow")
 
 
 def build(canonical: dict) -> dict:
@@ -673,10 +735,14 @@ def build(canonical: dict) -> dict:
         height = max(item[3] for item in fitted)
         for arm, body, width, _h, manual in fitted:
             box = g.box(x, arm_y, width, height, body, arm["id"], fs, "center", manual)
-            g.arrow((spine, y), (_cx(box), arm_y))
             arm_boxes[arm["id"]] = box
             arm_bottoms[arm["id"]] = _bottom(box)
             x += width + COL_GAP
+        _fan_connect(
+            g,
+            [(spine, y)],
+            [(_cx(arm_boxes[arm["id"]]), arm_y) for arm in arms],
+        )
         last_bottom = max(arm_bottoms.values())
 
     # 5 downsample
@@ -717,17 +783,29 @@ def build(canonical: dict) -> dict:
             total = sum(item[2] for item in fitted) + COHORT_GAP * (len(fitted) - 1)
             x = spine - total / 2
             height = max(item[3] for item in fitted)
+            cohort_boxes: list[tuple[dict, tuple[float, float]]] = []
             for cohort, body, width, _h, manual in fitted:
                 box = g.box(x, cohort_y, width, height, body, cohort["id"], fs, "center", manual)
                 arm = next((item_arm for item_cohort, item_arm in drawn_cohorts if item_cohort is cohort), None)
                 if arm is not None and arm["id"] in arm_bottoms:
-                    source = arm_bottoms[arm["id"]]
-                    source_x = _cx(arm_boxes[arm["id"]]) if arm["id"] in arm_boxes else spine
+                    source_point = (
+                        _cx(arm_boxes[arm["id"]]) if arm["id"] in arm_boxes else spine,
+                        arm_bottoms[arm["id"]],
+                    )
                 else:
-                    source = last_bottom
-                    source_x = spine
-                g.arrow((source_x, source), (_cx(box), cohort_y))
+                    source_point = (spine, last_bottom)
+                cohort_boxes.append((box, source_point))
                 x += width + COHORT_GAP
+            groups: dict[tuple[float, float], list[dict]] = {}
+            for box, source_point in cohort_boxes:
+                key = (round(source_point[0], 9), round(source_point[1], 9))
+                groups.setdefault(key, []).append(box)
+            for source_point, boxes in groups.items():
+                _fan_connect(
+                    g,
+                    [source_point],
+                    [(_cx(box), box["y"]) for box in boxes],
+                )
             last_bottom = cohort_y + height
 
     # 7 external（左侧，虚线挂到方法行首格/训练队列）
@@ -762,7 +840,12 @@ def build(canonical: dict) -> dict:
         g.label(bracket_x, top_y - 0.3, "External validation", "external-label", fs, "left")
         for box in ext_boxes:
             g.dashed((bracket_x, box["y"] + box["h"] / 2), (box["x"], box["y"] + box["h"] / 2))
-        external_bracket = {"x": bracket_x, "y": (top_y + bottom_y) / 2}
+        external_bracket = {
+            "x": bracket_x,
+            "y": (top_y + bottom_y) / 2,
+            "top": top_y,
+            "bottom": bottom_y,
+        }
         last_bottom = max(last_bottom, bottom_y)
 
     # 7b 新默认 A：Training 下竖排分析步骤（存在时不叠加 pipeline 横排）
@@ -779,11 +862,9 @@ def build(canonical: dict) -> dict:
                 if arm["id"] in arm_boxes:
                     cohort = cohorts[index] if index < len(cohorts) else arm
                     split_boxes.append((cohort, arm_boxes[arm["id"]]))
-        first_edge = len(g.edges)
         analysis_boxes, analysis_bottom = _draw_analysis(g, canonical, split_boxes, fs)
         _draw_validation_arrow(
             g, canonical, split_boxes, analysis_boxes, fs,
-            analysis_top_edge=first_edge,
         )
         last_bottom = max(last_bottom, analysis_bottom)
 
@@ -875,20 +956,19 @@ def build(canonical: dict) -> dict:
         for upper, lower in zip(rows, rows[1:]):
             last = upper[-1]["box"]
             first = lower[0]["box"]
-            mid_y = last["y"] + last["h"] / 2
-            turn_y = first["y"] + first["h"] / 2
-            bend_x = _right(last) + 0.18
-            g.line((_right(last), mid_y), (bend_x, mid_y))
-            g.line((bend_x, mid_y), (bend_x, turn_y))
-            g.arrow((bend_x, turn_y), (first["x"], turn_y))
+            _fan_connect(
+                g,
+                [(_cx(last), _bottom(last))],
+                [(_cx(first), first["y"])],
+            )
         # anchor -> 首节点
         first = nodes[0]["box"]
         if anchor_box is not None:
-            start = (_cx(anchor_box), _bottom(anchor_box))
-            elbow_y = first["y"] - 0.16
-            g.line(start, (start[0], elbow_y))
-            g.line((start[0], elbow_y), (_cx(first), elbow_y))
-            g.arrow((_cx(first), elbow_y), (_cx(first), first["y"]))
+            _fan_connect(
+                g,
+                [(_cx(anchor_box), _bottom(anchor_box))],
+                [(_cx(first), first["y"])],
+            )
         last_bottom = max(_bottom(node["box"]) for node in nodes)
     else:
         first_node_box = None
@@ -897,10 +977,20 @@ def build(canonical: dict) -> dict:
     if external_bracket is not None:
         target = first_node_box or anchor_box
         if target is not None:
-            target_y = target["y"] + target["h"] / 2
-            g.dashed(
-                (external_bracket["x"], external_bracket["y"]),
-                (target["x"], target_y),
-            )
+            bx, by = external_bracket["x"], external_bracket["y"]
+            tx = target["x"]
+            target_mid_y = target["y"] + target["h"] / 2
+            # 正交引出：目标在外部框下方时走 bracket 竖线后水平进入目标左侧；
+            # 同行时从外部框上方绕行，再竖直落到目标顶边。
+            if tx > bx + ORTHO_TOL_IN and \
+                    target_mid_y > external_bracket["bottom"] + 0.05:
+                points = [(bx, by), (bx, target_mid_y), (tx, target_mid_y)]
+            else:
+                y_above = min(target["y"], external_bracket["top"]) - 0.10
+                points = [(bx, by), (bx, y_above), (tx, y_above), (tx, target["y"])]
+            for start, end in zip(points, points[1:]):
+                if abs(end[0] - start[0]) > ORTHO_TOL_IN or \
+                        abs(end[1] - start[1]) > ORTHO_TOL_IN:
+                    g.dashed(start, end)
 
     return g.finish(str(canonical.get("layout") or ""))

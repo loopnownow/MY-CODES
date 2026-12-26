@@ -22,7 +22,7 @@ canonical 结构::
                                    "children": [{"id": "analysis-0-child-0", "label": str}]}],
       "analysis_anchor": "training" | "all",
       "validation_arrow": {"from": "test", "to": str, "label": "Validation",
-                           "route": "straight" | "elbow"} | None,
+                           "route": "elbow" | "straight"} | None,
       "pos_name": str,
       "notes": str,
       "overrides": {"boxes": {}, "edges": {}, "hidden": []},
@@ -35,13 +35,13 @@ v3：旧 pipeline 布尔键 -> 默认 steps；study 的 included_n -> included�
 
 新默认 A（study workflow，t3377u）：``analysis_under_training`` 为 Training Cohort
 下方竖排的有序分析步骤 ``{label, children?}``；``validation_arrow`` 为 Test Cohort
-到评估框的箭头（``label`` 默认 Validation；``route`` 默认 ``straight`` 直线，
-``elbow`` 为投稿老版直角：先向下再向左）。两键只在给出时写入 canonical，
+到评估框的箭头（``label`` 默认 Validation；``route`` 默认 ``elbow`` 正交折线；
+``straight`` 只在来源与目标对齐时合法，未对齐会报错）。两键只在给出时写入 canonical，
 旧 spec 的归一结果不变。
 
 ``analysis_anchor`` 可选（默认 ``training``）：``training`` 保持旧行为（挂在 Training Cohort
-下方）；``all`` 把同一列分析步骤挂在所有 cohort/outcome 框下方，每个源框各一条直线箭头进入
-首个分析框。用于没有 train/test 划分、只有 outcome arms 的研究流程图。
+下方）；``all`` 把同一列分析步骤挂在所有 cohort/outcome 框下方，各源框经共用横向总线
+进入首个分析框。用于没有 train/test 划分、只有 outcome arms 的研究流程图。
 """
 from __future__ import annotations
 
@@ -580,7 +580,7 @@ def _validation_arrow(src: dict) -> dict | None:
     to = raw.get("to")
     item["to"] = str(to).strip() if to not in (None, "") else ""
     item["label"] = str(raw.get("label") or VALIDATION_ARROW_LABEL).strip() or VALIDATION_ARROW_LABEL
-    item["route"] = str(raw.get("route") or "straight").strip().lower() or "straight"
+    item["route"] = str(raw.get("route") or "elbow").strip().lower() or "elbow"
     return item
 
 

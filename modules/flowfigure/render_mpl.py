@@ -16,7 +16,7 @@ from matplotlib.figure import Figure
 from matplotlib.patches import FancyArrowPatch, FancyBboxPatch
 
 from modules.flowfigure import spec as spec_mod
-from modules.flowfigure.layout import FONT
+from modules.flowfigure.layout import FONT, validate_geometry
 
 # -- CONFIG -------------------------------------------------------------------
 EDGE = "#000000"
@@ -27,6 +27,7 @@ DPI = 300
 
 def render(geometry: dict, out_path, quiet: bool = False) -> Path:
     """按 geometry 画一张图；页宽/页高即 figsize，PNG 300 dpi，PDF 矢量。"""
+    validate_geometry(geometry)
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     page_w, page_h = geometry["page_in"]

@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """新默认 A（study workflow，t3377u）：Training 下竖排分析步骤 + Test -> 评估框 Validation 箭头。
 
-覆盖 validation_arrow.route 两种走法：straight（默认，新默认 A 直线）与
-elbow（投稿老版直角：先向下再向左，仅 spec 显式指定时使用）。
+覆盖 validation_arrow.route：默认 elbow 正交折线；straight 只在来源与目标对齐时合法。
+分析层、分叉和合并全部走水平/垂直总线。
 """
 from __future__ import annotations
 
@@ -69,7 +69,7 @@ def test_normalize_reads_analysis_steps_and_defaults_validation_arrow():
         "Discrimination", "Calibration", "Usefulness",
     ]
     assert out["validation_arrow"] == {
-        "from": "Test Cohort", "to": "Nomogram", "label": "Validation", "route": "straight",
+        "from": "Test Cohort", "to": "Nomogram", "label": "Validation", "route": "elbow",
     }
     assert spec_mod.normalize(out) == out  # 幂等
 
@@ -123,7 +123,7 @@ def test_analysis_boxes_stack_vertically_under_training_with_vertical_arrows():
     assert layout.box_overlaps(geometry["boxes"]) == []
 
 
-def test_nomogram_children_share_one_row_with_equal_height_and_straight_links():
+def test_nomogram_children_share_one_row_with_orthogonal_bus_links():
     geometry = _geometry(BASE)
     nomogram = _box(geometry, "analysis-1")
     children = [_box(geometry, f"analysis-1-child-{i}") for i in range(3)]
@@ -132,14 +132,36 @@ def test_nomogram_children_share_one_row_with_equal_height_and_straight_links():
     assert children[0]["x"] < children[1]["x"] < children[2]["x"]
     assert children[0]["y"] > _bottom(nomogram)
     parent_cx = nomogram["x"] + nomogram["w"] / 2
+    parent_bottom = _bottom(nomogram)
+    child_top = children[0]["y"]
+    bus_y = (parent_bottom + child_top) / 2
+    assert any(
+        edge["kind"] == "line"
+        and edge["a"][1] == pytest.approx(bus_y)
+        and edge["b"][1] == pytest.approx(bus_y)
+        and min(edge["a"][0], edge["b"][0]) <= min(_cx(child) for child in children) + 1e-6
+        and max(edge["a"][0], edge["b"][0]) >= max(_cx(child) for child in children) - 1e-6
+        for edge in geometry["edges"]
+    )
+    assert any(
+        edge["kind"] == "line"
+        and edge["a"] == pytest.approx([parent_cx, parent_bottom])
+        and edge["b"] == pytest.approx([parent_cx, bus_y])
+        for edge in geometry["edges"]
+    )
     for child in children:
         assert any(
             edge["kind"] == "arrow"
-            and edge["a"][0] == pytest.approx(parent_cx)
-            and edge["a"][1] == pytest.approx(_bottom(nomogram))
+            and edge["a"][0] == pytest.approx(_cx(child))
+            and edge["a"][1] == pytest.approx(bus_y)
+            and edge["b"][0] == pytest.approx(_cx(child))
             and edge["b"][1] == pytest.approx(child["y"])
             for edge in geometry["edges"]
         )
+    assert not any(
+        edge["kind"] == "arrow" and edge["a"][1] == pytest.approx(parent_bottom)
+        for edge in geometry["edges"]
+    )
 
 
 def test_page_height_includes_analysis_rows():
@@ -152,31 +174,50 @@ def test_page_height_includes_analysis_rows():
 
 
 # -- layout: Validation arrow routes ------------------------------------------
-def test_straight_validation_arrow_is_one_segment_clear_of_boxes():
+def test_default_validation_arrow_is_orthogonal_elbow_clear_of_boxes():
     geometry = _geometry(BASE)
     test = _box(geometry, "cohort-1")
     nomogram = _box(geometry, "analysis-1")
-    arrow = geometry["edges"][-1]
-    assert arrow["kind"] == "arrow"
-    # 终点落在 Nomogram 右边，起点落在 Test Cohort 边上
-    assert arrow["b"][0] == pytest.approx(_right(nomogram))
-    assert arrow["b"][1] == pytest.approx(nomogram["y"] + nomogram["h"] / 2)
-    assert arrow["a"][1] == pytest.approx(_bottom(test)) or arrow["a"][0] == pytest.approx(test["x"])
-    assert arrow["b"][0] < arrow["a"][0] and arrow["b"][1] > arrow["a"][1]
-    for box in geometry["boxes"]:
-        if box["id"] in ("cohort-1", "analysis-1"):
-            continue
-        assert not layout._segment_hits_box(arrow["a"], arrow["b"], box), box["id"]
-    # 直线走法没有直角折点：Test 底中点下方没有竖直线
     test_cx = test["x"] + test["w"] / 2
-    assert not any(
-        edge["kind"] == "line" and edge["a"][0] == pytest.approx(test_cx)
-        and edge["a"][1] == pytest.approx(_bottom(test))
-        for edge in geometry["edges"]
-    )
+    mid_y = nomogram["y"] + nomogram["h"] / 2
+    down = geometry["edges"][-2]
+    left = geometry["edges"][-1]
+    assert down["kind"] == "line"
+    assert down["a"] == pytest.approx([test_cx, _bottom(test)])
+    assert down["b"] == pytest.approx([test_cx, mid_y])
+    assert left["kind"] == "arrow"
+    assert left["a"] == pytest.approx([test_cx, mid_y])
+    assert left["b"] == pytest.approx([_right(nomogram), mid_y])
+    for edge in geometry["edges"]:
+        dx = abs(edge["b"][0] - edge["a"][0])
+        dy = abs(edge["b"][1] - edge["a"][1])
+        assert dx <= 1e-6 or dy <= 1e-6
     labels = [label for label in geometry["labels"] if label["id"] == "validation-arrow-label"]
     assert [label["text"] for label in labels] == ["Validation"]
     assert not any("穿过框" in warning for warning in geometry["warnings"])
+    assert _right(nomogram) < labels[0]["x"] < test_cx
+
+
+def test_straight_validation_arrow_rejects_misaligned_target():
+    with pytest.raises(ValueError, match="未对齐"):
+        _geometry(_spec(validation_arrow={"to": "Nomogram", "route": "straight"}))
+
+
+def test_straight_validation_arrow_allowed_when_vertically_aligned():
+    raw = {
+        "screened": "Patients screened (n=100)",
+        "cohorts": [{"id": "cohort-test", "label": "Test cohort", "n": 100}],
+        "analysis_under_training": [{"id": "assessment", "label": "Assessment"}],
+        "analysis_anchor": "all",
+        "validation_arrow": {"from": "test", "to": "assessment", "route": "straight"},
+    }
+    geometry = _geometry(raw)
+    cohort = _box(geometry, "cohort-test")
+    target = _box(geometry, "assessment")
+    arrow = geometry["edges"][-1]
+    assert arrow["kind"] == "arrow"
+    assert arrow["a"] == pytest.approx([_cx(cohort), _bottom(cohort)])
+    assert arrow["b"] == pytest.approx([_cx(target), target["y"]])
 
 
 def test_elbow_validation_arrow_goes_down_then_left_only_when_requested():
@@ -267,14 +308,33 @@ def test_outcome_arms_anchor_analysis_and_draw_from_each_arm():
     assert main["y"] > max(_bottom(arm) for arm in arms)
     arm_centers = [_cx(arm) for arm in arms]
     assert _cx(main) == pytest.approx(sum(arm_centers) / 2)
+    bus_y = (max(_bottom(arm) for arm in arms) + main["y"]) / 2
     arrows = [edge for edge in geometry["edges"] if edge["kind"] == "arrow"]
     for arm in arms:
         assert any(
-            edge["a"][0] == pytest.approx(_cx(arm))
-            and edge["a"][1] == pytest.approx(_bottom(arm))
-            and edge["b"][1] == pytest.approx(main["y"])
-            for edge in arrows
+            edge["kind"] == "line"
+            and edge["a"] == pytest.approx([_cx(arm), _bottom(arm)])
+            and edge["b"] == pytest.approx([_cx(arm), bus_y])
+            for edge in geometry["edges"]
         )
+    assert any(
+        edge["kind"] == "line"
+        and edge["a"][1] == pytest.approx(bus_y)
+        and edge["b"][1] == pytest.approx(bus_y)
+        and min(edge["a"][0], edge["b"][0]) <= min(arm_centers) + 1e-6
+        and max(edge["a"][0], edge["b"][0]) >= max(arm_centers) - 1e-6
+        for edge in geometry["edges"]
+    )
+    assert any(
+        edge["kind"] == "arrow"
+        and edge["a"] == pytest.approx([_cx(main), bus_y])
+        and edge["b"] == pytest.approx([_cx(main), main["y"]])
+        for edge in arrows
+    )
+    assert not any(
+        edge["kind"] == "arrow" and any(edge["a"][1] == pytest.approx(_bottom(arm)) for arm in arms)
+        for edge in arrows
+    )
     assert all(child["y"] > _bottom(main) for child in children)
     assert len({round(child["y"], 6) for child in children}) == 1
     assert layout.box_overlaps(geometry["boxes"]) == []

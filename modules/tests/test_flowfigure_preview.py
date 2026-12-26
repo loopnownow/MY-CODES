@@ -54,11 +54,14 @@ def test_preview_audit_failure_returns_problems_and_writes_nothing(tmp_path):
 
 
 def test_preview_applies_overrides():
+    base_geometry = flow_figure.preview_figure1(".", SPEC, None)["geometry"]
+    old = next(item for item in base_geometry["boxes"] if item["id"] == "arm-0")
+    new_y = old["y"] - 0.05
     geometry = flow_figure.preview_figure1(
-        ".", SPEC, {"boxes": {"arm-0": {"x": 0.5, "y": 0.5}}},
+        ".", SPEC, {"boxes": {"arm-0": {"x": old["x"], "y": new_y}}},
     )["geometry"]
     box = next(item for item in geometry["boxes"] if item["id"] == "arm-0")
-    assert (box["x"], box["y"]) == (0.5, 0.5)
+    assert (box["x"], box["y"]) == (old["x"], new_y)
 
 
 def test_preview_unknown_override_ids_become_warnings():
