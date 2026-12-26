@@ -3,12 +3,14 @@ u_impute.py — 分组分层缺失值插补
 ═══════════════════════════════════════════════════════════════════
 功能：对数据框按 Group 分层执行缺失值插补。支持：
       - 数值列：直接参与插补
-      - 分类列（可选）：先整数编码 → 插补 → 就近取整还原类别
+      - 分类列（可选）：组内 Logistic（二分类）或多项 Logistic（三类及以上），不就近取整
       方法（由快到慢）：
         * median / mean — 组内中位数/均值（秒级）
         * iterative      — IterativeImputer + BayesianRidge（单次填补，不是多重插补）
         * mice           — iterative 的旧别名（不是 MICE / Rubin pooling）
         * missForest     — IterativeImputer + RandomForest（可调快/慢）
+        * knn            — KNNImputer，组内；默认用于偏态或含离群值的连续变量
+      纵向：同一患者、同一分组，只在前后两个已观察访视之间线性插值。
 
 加速要点（missForest）：
       - n_nearest_features：每列只用最相关的 k 个预测变量（默认 32）
@@ -23,9 +25,9 @@ from typing import Dict, List, Optional, Sequence, Tuple, Union
 import numpy as np
 import pandas as pd
 from sklearn.experimental import enable_iterative_imputer  # noqa: F401
-from sklearn.impute import IterativeImputer
+from sklearn.impute import IterativeImputer, KNNImputer
 from sklearn.ensemble import RandomForestRegressor
-from sklearn.linear_model import BayesianRidge
+from sklearn.linear_model import BayesianRidge, LogisticRegression
 
 # ═════════════════════════════════════════════════════════════════
 # §1  顶层可调参数（速度优先的默认值；要更高质量可加大）
@@ -54,6 +56,8 @@ _METHOD_ALIASES = {
     "bayesianridge": "iterative",
     "median": "median",
     "mean": "mean",
+    "knn": "knn",
+    "KNN": "knn",
 }
 _OUTCOME_LIKE = {"group", "label", "y", "outcome", "event"}
 MISSING_LITERAL = "Missing"
@@ -139,10 +143,10 @@ def _normalize_method(method: str) -> str:
                 "(iterative chained imputation), not multiple imputation / Rubin pooling."
             )
         return canon
-    if method in ("missForest", "iterative", "median", "mean"):
+    if method in ("missForest", "iterative", "median", "mean", "knn"):
         return method
     raise ValueError(
-        f"method must be one of missForest / iterative / median / mean "
+        f"method must be one of missForest / iterative / median / mean / knn "
         f"(alias: mice), got {method!r}"
     )
 
@@ -322,6 +326,203 @@ def _build_estimator(
     )
 
 
+
+OUTLIER_SD_HIGH = 3  # within-group high outlier: value > mean + 3 SD
+OUTLIER_SD_LOW = 2   # within-group low outlier: value < mean - 2 SD
+KNN_NEIGHBORS = 5
+
+
+def _mask_group_outliers(frame: pd.DataFrame) -> pd.DataFrame:
+    """Hide within-group outliers from the fit copy only.
+
+    An outlier is an observed value > mean + 3 SD, or < mean - 2 SD, using the
+    observed values of that column inside the group. The caller restores every
+    originally observed cell afterwards, so the table itself is not changed.
+    """
+    out = frame.copy()
+    for c in out.columns:
+        s = pd.to_numeric(out[c], errors="coerce")
+        obs = s.dropna()
+        if len(obs) < 3:
+            continue
+        sd = float(obs.std(ddof=1))
+        if not np.isfinite(sd) or sd == 0:
+            continue
+        mean = float(obs.mean())
+        high = mean + OUTLIER_SD_HIGH * sd
+        low = mean - OUTLIER_SD_LOW * sd
+        out.loc[(s > high) | (s < low), c] = np.nan
+    return out
+
+
+def _write_missing_only(
+    work: pd.DataFrame,
+    original: pd.DataFrame,
+    filled: pd.DataFrame,
+    cols: Sequence[str],
+) -> None:
+    """Copy imputed values only into cells that were missing in the original."""
+    for c in cols:
+        miss = original[c].isna() & filled[c].notna()
+        if bool(miss.any()):
+            work.loc[miss, c] = filled.loc[miss, c]
+
+
+def _label_key(value: object) -> str:
+    return str(value)
+
+
+def impute_categoricals_logistic(
+    work: pd.DataFrame,
+    original: pd.DataFrame,
+    cat_cols: Sequence[str],
+    predictor_cols: Sequence[str],
+    stratify_col: str,
+    seed: int,
+    sample: bool = False,
+    verbose: bool = False,
+) -> pd.DataFrame:
+    """Fill missing unordered categories inside each named group.
+
+    Two observed levels: binary logistic regression.
+    Three or more observed levels: multinomial logistic regression.
+    Single imputation writes the predicted class. Multiple imputation samples
+    from the predicted probabilities when sample=True.
+    Observed category cells are not changed. If the model cannot be fit, the
+    missing cells stay missing.
+    """
+    if not cat_cols:
+        return work
+    groups = sorted(work[stratify_col].dropna().unique(), key=str)
+    for gi, gv in enumerate(groups):
+        idx = work.index[work[stratify_col] == gv]
+        for col in cat_cols:
+            if col not in work.columns:
+                continue
+            missing = original.loc[idx, col].isna()
+            if not bool(missing.any()):
+                continue
+            observed = original.loc[idx, col].dropna()
+            labels = list(observed.unique())
+            if len(labels) < 2:
+                if verbose:
+                    print(f"  Group={gv} {col}: fewer than 2 observed categories, leave missing")
+                continue
+            preds = [c for c in predictor_cols if c in work.columns and c != col and c != stratify_col]
+            if not preds:
+                if verbose:
+                    print(f"  Group={gv} {col}: no numeric predictors, leave missing")
+                continue
+            X = work.loc[idx, preds].apply(pd.to_numeric, errors="coerce")
+            train = original.loc[idx, col].notna() & X.notna().all(axis=1)
+            target = missing & X.notna().all(axis=1)
+            if int(train.sum()) < 2 or not bool(target.any()):
+                continue
+            y = original.loc[idx, col].map(lambda v: _label_key(v) if pd.notna(v) else np.nan)
+            if y.loc[train].nunique() < 2:
+                continue
+            model = LogisticRegression(max_iter=400, random_state=seed + gi)
+            try:
+                model.fit(X.loc[train], y.loc[train])
+            except Exception as exc:
+                if verbose:
+                    print(f"  Group={gv} {col}: logistic imputation skipped ({exc})")
+                continue
+            label_map = {_label_key(lab): lab for lab in labels}
+            if sample:
+                proba = model.predict_proba(X.loc[target])
+                rng = np.random.default_rng(seed + gi)
+                picked = [
+                    rng.choice(model.classes_, p=row / row.sum())
+                    for row in proba
+                ]
+                filled = pd.Series(picked, index=X.loc[target].index)
+            else:
+                filled = pd.Series(model.predict(X.loc[target]), index=X.loc[target].index)
+            work.loc[filled.index, col] = filled.map(lambda v: label_map.get(str(v), v))
+    return work
+
+
+def _time_index(values: pd.Series) -> pd.Series:
+    numeric = pd.to_numeric(values, errors="coerce")
+    if bool(numeric.notna().all()):
+        return numeric.astype(float)
+    parsed = pd.to_datetime(values, errors="coerce")
+    if bool(parsed.notna().all()):
+        return parsed.astype("int64").astype(float)
+    raise ValueError("visit order is not numeric or a date; ask the owner")
+
+
+def z_impute_longitudinal(
+    data: Union[str, pd.DataFrame],
+    patient_col: Optional[str],
+    time_col: Optional[str],
+    group_col: Optional[str],
+    columns: Optional[Sequence[str]] = None,
+    sheet: Optional[str] = None,
+    align_decimals: bool = True,
+) -> pd.DataFrame:
+    """Linear interpolation between the two adjacent observed visits.
+
+    Only within the same patient and the same named group. Does not extrapolate,
+    and does not use forward or backward fill. Missing patient, visit-order, or
+    group column stops and asks the owner.
+    """
+    if isinstance(data, str):
+        if sheet is None:
+            raise ValueError("'sheet' must be provided when 'data' is a file path.")
+        df = pd.read_excel(data, sheet_name=sheet)
+    elif isinstance(data, pd.DataFrame):
+        df = data.copy()
+    else:
+        raise TypeError("'data' must be a DataFrame or a file path.")
+
+    df = normalize_missing_literal(df)
+    for name, col in (("patient", patient_col), ("visit order", time_col), ("group", group_col)):
+        if not col or col not in df.columns:
+            raise ValueError(f"{name} column is missing; ask the owner")
+
+    if columns is None:
+        cols = [
+            c for c in df.columns
+            if pd.api.types.is_numeric_dtype(df[c]) and c not in {patient_col, time_col, group_col}
+        ]
+    else:
+        missing = [c for c in columns if c not in df.columns]
+        if missing:
+            raise ValueError(f"columns not in data: {missing}")
+        cols = list(columns)
+
+    out = df.copy()
+    grouped = df.groupby([patient_col, group_col], dropna=False, sort=False)
+    for key, sub in grouped:
+        patient, group = key
+        if pd.isna(patient) or pd.isna(group):
+            continue
+        order = sub.sort_values(time_col, kind="mergesort")
+        if order[time_col].isna().any():
+            continue
+        if order[time_col].duplicated().any():
+            raise ValueError(
+                f"duplicate visit order for one patient and group; ask the owner"
+            )
+        t = _time_index(order[time_col])
+        for col in cols:
+            s = pd.to_numeric(order[col], errors="coerce")
+            series = pd.Series(s.to_numpy(dtype=float), index=t.to_numpy(dtype=float))
+            filled = series.interpolate(method="index", limit_area="inside")
+            miss = s.isna() & filled.notna().to_numpy()
+            if bool(miss.any()):
+                out.loc[order.index[miss.to_numpy()], col] = filled.to_numpy()[miss.to_numpy()]
+
+    if align_decimals and cols:
+        out, _ = apply_decimal_alignment(df, out, cols, verbose=False)
+    for col in cols:
+        observed = df[col].notna()
+        out.loc[observed, col] = df.loc[observed, col]
+    return out
+
+
 def z_impute(data: Union[str, pd.DataFrame], sheet: Optional[str] = None,
              group_col: Optional[str] = _GROUP_UNSET, method: str = "iterative",
              seed: int = IMPUTE_SEED, max_iter: int = IMPUTE_MAX_ITER,
@@ -334,7 +535,8 @@ def z_impute(data: Union[str, pd.DataFrame], sheet: Optional[str] = None,
              mf_max_depth: Optional[int] = IMPUTE_MF_MAX_DEPTH,
              mf_max_features: Union[str, float, int, None] = IMPUTE_MF_MAX_FEATURES,
              skip_complete: bool = True,
-             outcome_cols: Optional[Sequence[str]] = None) -> Optional[pd.DataFrame]:
+             outcome_cols: Optional[Sequence[str]] = None,
+             omit_fit_outliers: Optional[bool] = None) -> Optional[pd.DataFrame]:
     """
     对 DataFrame 中每个 Group 内的列执行缺失值插补，各组独立处理。
 
@@ -345,10 +547,12 @@ def z_impute(data: Union[str, pd.DataFrame], sheet: Optional[str] = None,
     group_col            : 分组列名。**显式传入一律分层**（调用方最了解自己的数据）；
                            不传时若存在 `Group` 列，仅当它不是结局式列名才分层。
                            传 `None` = 明确要求单池。
-    method               : "median" | "mean" | "iterative"（默认，单次链式插补）| "missForest"
+    method               : "median" | "mean" | "iterative"（默认，单次链式插补）| "missForest" | "knn"
+    omit_fit_outliers    : 拟合时去掉组内离群值。knn 默认 True；missForest 默认 False，偏态或含离群值时传 True。
+                           离群值：组内 > mean+3SD 或 < mean-2SD。表内已观察离群值不改。
     outcome_cols         : 结局列名。只影响“未显式传 group_col”时的结局式列名判断。
                            按结局分层 = 把 y 写进 x（泄漏），见 impute references/methods.md。
-    include_categorical  : True 时对分类列先编码再插补再还原
+    include_categorical  : True 时对分类列在组内做 Logistic / 多项 Logistic 插补，不按最近整数还原
     categorical_cols     : 显式指定分类列；None 时自动检测 object/category
     align_decimals       : True 时，新插补值小数位 = 该列非缺失观测小数位均值
     n_nearest_features   : missForest/mice 每列预测变量数；None=用全部列（更慢）
@@ -403,13 +607,12 @@ def z_impute(data: Union[str, pd.DataFrame], sheet: Optional[str] = None,
     work = df.copy()
     if include_categorical or categorical_cols is not None:
         cat_cols = _detect_categorical_cols(work, stratify_col, categorical_cols)
-        if cat_cols:
-            work, code_to_label = _encode_categoricals(work, cat_cols)
-            if verbose:
-                print(f"Categorical columns encoded: {cat_cols}")
+        if cat_cols and verbose:
+            print(f"Categorical columns for logistic imputation: {cat_cols}")
 
-    impute_cols = num_cols + cat_cols
-    if not impute_cols:
+    num_cols = [c for c in num_cols if c not in cat_cols]
+    impute_cols = list(num_cols)
+    if not impute_cols and not cat_cols:
         if verbose:
             print("No imputable columns, nothing to do.")
         return None
@@ -459,7 +662,27 @@ def z_impute(data: Union[str, pd.DataFrame], sheet: Optional[str] = None,
             _simple_group_impute(work, g_mask, valid_cols, how=method)
             continue
 
-        # —— iterative / missForest ——
+        # —— knn / iterative / missForest ——
+        omit = omit_fit_outliers
+        if omit is None:
+            omit = method == "knn"
+        fit_src = work.loc[g_mask, valid_cols].copy()
+        original_missing = df.loc[g_mask, valid_cols].isna()
+        if omit and method in ("knn", "missForest"):
+            fit_src = _mask_group_outliers(fit_src)
+
+        if method == "knn":
+            n_neighbors = min(KNN_NEIGHBORS, max(1, int(fit_src.shape[0]) - 1))
+            try:
+                filled_vals = KNNImputer(n_neighbors=n_neighbors).fit_transform(fit_src)
+                filled = pd.DataFrame(filled_vals, index=fit_src.index, columns=valid_cols)
+                _write_missing_only(work, df, filled, valid_cols)
+            except Exception as e:
+                if verbose:
+                    print(f"    knn error: {e}")
+                    print("    leave missing; no median fallback")
+            continue
+
         n_feat = len(valid_cols)
         nn = n_nearest_features
         if nn is not None and n_feat > 1:
@@ -480,17 +703,33 @@ def z_impute(data: Union[str, pd.DataFrame], sheet: Optional[str] = None,
             tol=1e-3,
         )
         try:
-            imputed_vals = imputer.fit_transform(g_data[valid_cols])
-            work.loc[g_mask, valid_cols] = imputed_vals
+            imputed_vals = imputer.fit_transform(fit_src)
+            filled = pd.DataFrame(imputed_vals, index=fit_src.index, columns=valid_cols)
+            if omit and method == "missForest":
+                _write_missing_only(work, df, filled, valid_cols)
+            else:
+                work.loc[g_mask, valid_cols] = filled
+                for c in valid_cols:
+                    observed = df.loc[g_mask, c].notna()
+                    if bool(observed.any()):
+                        work.loc[observed[observed].index, c] = df.loc[observed[observed].index, c]
         except Exception as e:
             if verbose:
                 print(f"    {method} error: {e}")
                 print("    fallback → group median")
             _simple_group_impute(work, g_mask, valid_cols, how="median")
 
-    # 还原分类列标签
-    if code_to_label:
-        work = _decode_categoricals(work, code_to_label)
+    if cat_cols:
+        work = impute_categoricals_logistic(
+            work,
+            df,
+            cat_cols,
+            num_cols,
+            stratify_col,
+            seed,
+            sample=False,
+            verbose=verbose,
+        )
 
     # 小数位对齐
     if align_decimals and num_cols:
