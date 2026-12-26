@@ -303,6 +303,7 @@ def phase_emit_results(ctx: PipelineContext) -> None:
         corr_ref_tables=corr_ref_tables,
         seed=cfg.SEED, train_ratio=cfg.TRAIN_RATIO, out_dir=cfg.OUT_DIR,
         combined_info=combined_info, external_results=external_results,
+        external_layers=ctx.external_layers,
         advanced_info=advanced_info,
         subgroup_results=subgroup_results,
         run_status=run_status.as_dict(),
