@@ -725,6 +725,14 @@ def _fmt_ci(lo, hi) -> str:
     return "NA"
 
 
+def _fmt_optional_p(value) -> str:
+    """Render a bootstrap P; absent/non-finite fields display as an em dash."""
+    if value is None:
+        return "—"
+    text = _fmt_p(value)
+    return "—" if text == "NA" else text
+
+
 def _nri_old_label(block: Dict[str, Any]) -> str:
     named = str((block or {}).get("old_label") or "").strip()
     if named:
@@ -794,10 +802,27 @@ def _nri_idi_section_html(combined_info: Optional[Dict[str, Any]], out_dir: str)
                 "incremental value. " + note
             )
         if cutoff_txt:
-            note += f" Risk cutoffs: {cutoff_txt}."
+            note += f" Risk cutoffs: {_esc(cutoff_txt)}."
+        if isinstance(nri_res, dict) and nri_res.get("n_used") is not None:
+            note += f" N = {int(nri_res['n_used'])}."
+        n_boot = None
+        for res in (nri_res, idi_res):
+            if isinstance(res, dict) and res.get("n_boot") is not None:
+                n_boot = int(res["n_boot"])
+                break
+        if n_boot is None:
+            n_boot = getattr(cfg, "BOOTSTRAP_N", None)
+        p_note = (
+            " Two-sided empirical bootstrap P uses the same finite resamples as the 95% CI "
+            "with plus-one smoothing: P = 2 x min[(#<=0+1)/(B+1), (#>=0+1)/(B+1)], "
+            "capped at 1"
+        )
+        if n_boot is not None:
+            p_note += f" (B = {int(n_boot)})"
+        note += p_note + "."
         parts = [
             f'<section><h2>F. NRI / IDI ({_esc(old_label)} → {_esc(new_label)})</h2>',
-            f'<p class="note">{_esc(note)}</p>',
+            f'<p class="note">{note}</p>',
         ]
         rows = []
         if isinstance(nri_res, dict):
@@ -808,6 +833,7 @@ def _nri_idi_section_html(combined_info: Optional[Dict[str, Any]], out_dir: str)
                     "95% CI": _fmt_ci(
                         nri_res.get("NRI_events_CI_low"), nri_res.get("NRI_events_CI_high")
                     ),
+                    "P value": _fmt_optional_p(nri_res.get("NRI_events_P")),
                 },
                 {
                     "Metric": f"NRI ({name0})",
@@ -816,6 +842,7 @@ def _nri_idi_section_html(combined_info: Optional[Dict[str, Any]], out_dir: str)
                         nri_res.get("NRI_nonevents_CI_low"),
                         nri_res.get("NRI_nonevents_CI_high"),
                     ),
+                    "P value": _fmt_optional_p(nri_res.get("NRI_nonevents_P")),
                 },
                 {
                     "Metric": "NRI total",
@@ -823,6 +850,7 @@ def _nri_idi_section_html(combined_info: Optional[Dict[str, Any]], out_dir: str)
                     "95% CI": _fmt_ci(
                         nri_res.get("NRI_total_CI_low"), nri_res.get("NRI_total_CI_high")
                     ),
+                    "P value": _fmt_optional_p(nri_res.get("NRI_total_P")),
                 },
             ])
         if isinstance(idi_res, dict):
@@ -833,16 +861,19 @@ def _nri_idi_section_html(combined_info: Optional[Dict[str, Any]], out_dir: str)
                     "Metric": "IDI",
                     "Estimate": f"{idi_res['IDI']:.4f}",
                     "95% CI": _fmt_ci(idi_res.get("IDI_CI_low"), idi_res.get("IDI_CI_high")),
+                    "P value": _fmt_optional_p(idi_res.get("IDI_P")),
                 },
                 {
                     "Metric": f"IS ({name1})",
                     "Estimate": f"{is_v:.4f}" if np.isfinite(float(is_v)) else "NA",
                     "95% CI": "—",
+                    "P value": "—",
                 },
                 {
                     "Metric": f"IP ({name0})",
                     "Estimate": f"{ip_v:.4f}" if np.isfinite(float(ip_v)) else "NA",
                     "95% CI": "—",
+                    "P value": "—",
                 },
             ])
         table_id = "nri-idi-merged" if i == 0 else f"nri-idi-merged-{i + 1}"
