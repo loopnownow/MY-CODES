@@ -174,6 +174,8 @@ def test_nri_report_note_shows_layer_and_n_without_escaping_emphasis(monkeypatch
             "NRI_events_CI_low": 0.0, "NRI_events_CI_high": 0.2,
             "NRI_nonevents_CI_low": 0.0, "NRI_nonevents_CI_high": 0.1,
             "NRI_total_CI_low": 0.01, "NRI_total_CI_high": 0.25,
+            "NRI_total_P": 0.012,
+            "n_boot": 500,
             "layer": "test", "apparent": False,
             "cutoff": [0.0, 0.3, 0.7, 1.0], "n_used": 139,
             "group_labels": {0: "BCC", 1: "SCC"},
@@ -185,4 +187,38 @@ def test_nri_report_note_shows_layer_and_n_without_escaping_emphasis(monkeypatch
     )
     assert "on the <b>test</b> layer" in html
     assert "N = 139." in html
+    assert "P value" in html and "0.012" in html
+    assert "B = 500" in html
     assert "&lt;b&gt;test" not in html
+
+
+def test_nri_report_includes_idi_bootstrap_p(monkeypatch):
+    from modules.stats import report as report_mod
+
+    monkeypatch.setattr(report_mod.cfg, "DO_NRI", True, raising=False)
+    block = {
+        "old_label": "Doctor1 without AI",
+        "new_label": "Doctor1 with AI",
+        "chord_file": "",
+        "idi_file": "",
+        "nri": {
+            "NRI_events": 0.1, "NRI_nonevents": 0.02, "NRI_total": 0.12,
+            "NRI_events_P": 0.02, "NRI_nonevents_P": 0.4, "NRI_total_P": 0.02,
+            "NRI_events_CI_low": 0.0, "NRI_events_CI_high": 0.2,
+            "NRI_nonevents_CI_low": 0.0, "NRI_nonevents_CI_high": 0.1,
+            "NRI_total_CI_low": 0.01, "NRI_total_CI_high": 0.25,
+            "n_boot": 500, "layer": "test", "apparent": False,
+            "cutoff": [0.0, 0.3, 0.7, 1.0], "n_used": 139,
+            "group_labels": {0: "BCC", 1: "SCC"},
+        },
+        "idi": {
+            "IDI": 0.12, "IDI_CI_low": 0.01, "IDI_CI_high": 0.25,
+            "IDI_P": 0.004, "IS_events": 0.1, "IP_nonevents": 0.02,
+            "n_boot": 500, "layer": "test", "apparent": False,
+        },
+    }
+    html = report_mod._nri_idi_section_html(
+        {"nri_blocks": [block], "group_labels": {}}, ".",
+    )
+    assert "P value" in html
+    assert "0.004" in html
