@@ -238,17 +238,23 @@ def test_render_figure1_applies_spec_overrides_and_keeps_them(tmp_path):
     proj = tmp_path / "proj"
     proj.mkdir()
     res, _html = _write_results_html(proj)
+    base_geometry = flow_figure.prepare_geometry(MIN_SPEC)[1]
+    arm_before = next(box for box in base_geometry["boxes"] if box["id"] == "arm-0")
+    # Keep x aligned: under the orthogonal-connector gate, an arbitrary
+    # horizontal move of an arm makes its vertical connectors diagonal. A
+    # vertical shift preserves the orthogonal route and is the valid override.
+    override = {"x": arm_before["x"], "y": arm_before["y"] + 0.05}
     spec = json.loads(json.dumps(MIN_SPEC))
-    spec["overrides"] = {"boxes": {"arm-0": {"x": 0.5, "y": 0.5}}, "edges": {}, "hidden": []}
+    spec["overrides"] = {"boxes": {"arm-0": override}, "edges": {}, "hidden": []}
 
     flow_figure.render_figure1(proj, spec)
 
     saved = json.loads((proj / flow_figure.FIG1_SPEC_REL).read_text(encoding="utf-8"))
-    assert saved["overrides"]["boxes"]["arm-0"] == {"x": 0.5, "y": 0.5}
+    assert saved["overrides"]["boxes"]["arm-0"] == override
     state = flow_figure.read_figure1_state(proj)
     arm = next(box for box in state["geometry"]["boxes"] if box["id"] == "arm-0")
-    assert arm["x"] == pytest.approx(0.5)
-    assert arm["y"] == pytest.approx(0.5)
+    assert arm["x"] == pytest.approx(override["x"])
+    assert arm["y"] == pytest.approx(override["y"])
     assert state["warnings"] == []
 
 
