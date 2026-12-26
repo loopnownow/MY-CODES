@@ -9,6 +9,7 @@ Usage
 -----
     python tools/clean-data/impute_excel.py --input data.xlsx --sheet cln --group Group --method mice
     python tools/clean-data/impute_excel.py --input data.xlsx --all-sheets --method median --output out.xlsx
+    python tools/clean-data/impute_excel.py --input data.xlsx --sheet cln --group Group --method knn
 """
 from __future__ import annotations
 
@@ -84,8 +85,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         "--method",
         "-m",
         default="iterative",
-        choices=["median", "mean", "iterative", "mice", "missForest"],
-        help="imputation method (mice is the legacy alias of iterative)",
+        choices=["median", "mean", "iterative", "mice", "missForest", "knn"],
+        help=(
+            "imputation method (mice is the legacy alias of iterative; "
+            "knn is within-group KNNImputer, default for skewed or outlier-bearing continuous variables)"
+        ),
     )
     parser.add_argument("--seed", type=int, default=66)
     parser.add_argument("--max-iter", type=int, default=10)
