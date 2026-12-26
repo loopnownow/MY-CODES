@@ -88,6 +88,31 @@ def _resolve_n_boot(n_boot=None) -> int:
     )
 
 
+def _bootstrap_two_sided_p(values) -> float:
+    """Two-sided empirical bootstrap P from finite draws of one bootstrap array.
+
+    The P value is calculated from the same finite resamples that enter the
+    percentile 95% CI (at least 20 finite draws are required, matching the CI
+    helper in this module).  A plus-one correction is applied to both tails so
+    that a zero tail count never produces an exact zero P:
+
+        P = min(1, 2 * min((n_le + 1) / (B + 1), (n_ge + 1) / (B + 1)))
+
+    where n_le = #{theta* <= 0}, n_ge = #{theta* >= 0}, and B is the number of
+    finite bootstrap draws.  The smallest attainable P is 2 / (B + 1)
+    (for example 0.003992 with B = 500, or 0.001998 with B = 1000).
+    """
+    arr = np.asarray(values, dtype=float).ravel()
+    arr = arr[np.isfinite(arr)]
+    b = int(arr.size)
+    if b < 20:
+        return np.nan
+    n_le = int(np.sum(arr <= 0.0))
+    n_ge = int(np.sum(arr >= 0.0))
+    p = 2.0 * min((n_le + 1.0) / (b + 1.0), (n_ge + 1.0) / (b + 1.0))
+    return float(min(1.0, p))
+
+
 def nri_from_probs(
     p_old,
     p_new,
@@ -103,7 +128,10 @@ def nri_from_probs(
 
     Bootstrap resamples the locked (p_old, p_new, y) triples. This is the
     correct CI when models are already locked (validation/test/external).
-    On a development set set apparent=True.
+    On a development set set apparent=True.  The returned P fields are
+    two-sided empirical bootstrap P values from the same finite resamples as
+    the percentile 95% CIs (plus-one smoothing; see
+    ``_bootstrap_two_sided_p``).
     """
     n_boot = _resolve_n_boot(n_boot)
     p_old = np.asarray(p_old, dtype=float).ravel()
@@ -170,6 +198,9 @@ def nri_from_probs(
     e_lo, e_hi = _ci(boots_e)
     n_lo, n_hi = _ci(boots_n)
     t_lo, t_hi = _ci(boots_t)
+    e_p = _bootstrap_two_sided_p(boots_e)
+    n_p = _bootstrap_two_sided_p(boots_n)
+    t_p = _bootstrap_two_sided_p(boots_t)
     n_internal = int(cutoff_arr.size - 2)
     return {
         "NRI_events": float(nri_events),
@@ -181,12 +212,16 @@ def nri_from_probs(
         "NRI_nonevents_CI_high": n_hi,
         "NRI_total_CI_low": t_lo,
         "NRI_total_CI_high": t_hi,
+        "NRI_events_P": e_p,
+        "NRI_nonevents_P": n_p,
+        "NRI_total_P": t_p,
         "reclassification_table": reclass_table,
         "p_old": p_old,
         "p_new": p_new,
         "y": y,
         "chord_counts": chord_counts,
         "n_used": int(len(y)),
+        "n_boot": int(n_boot),
         "cutoff": [float(x) for x in cutoff_arr],
         "n_risk_bins": int(n_internal + 1),
         "apparent": bool(apparent),
@@ -218,6 +253,8 @@ def nri(x1: pd.DataFrame, x2: pd.DataFrame, y: np.ndarray,
             "NRI_events_CI_low": float("nan"), "NRI_events_CI_high": float("nan"),
             "NRI_nonevents_CI_low": float("nan"), "NRI_nonevents_CI_high": float("nan"),
             "NRI_total_CI_low": float("nan"), "NRI_total_CI_high": float("nan"),
+            "NRI_events_P": float("nan"), "NRI_nonevents_P": float("nan"),
+            "NRI_total_P": float("nan"), "n_boot": int(n_boot),
             "layer": layer or "dry-run", "apparent": bool(apparent),
             "bootstrap": "dry-run",
         }
@@ -247,7 +284,11 @@ def idi_from_probs(
     apparent: bool = False,
     layer: str = "",
 ) -> Dict[str, float]:
-    """Continuous IDI from locked predicted probabilities (no refit)."""
+    """Continuous IDI from locked predicted probabilities (no refit).
+
+    The returned ``IDI_P`` uses the same finite bootstrap draws as the
+    percentile 95% CI via ``_bootstrap_two_sided_p``.
+    """
     n_boot = _resolve_n_boot(n_boot)
     p_old = np.asarray(p_old, dtype=float).ravel()
     p_new = np.asarray(p_new, dtype=float).ravel()
@@ -283,17 +324,20 @@ def idi_from_probs(
         lo, hi = float(np.percentile(boots, 2.5)), float(np.percentile(boots, 97.5))
     else:
         lo, hi = np.nan, np.nan
+    idi_p = _bootstrap_two_sided_p(boots)
 
     return {
         "IDI": idi_val,
         "IDI_CI_low": lo,
         "IDI_CI_high": hi,
+        "IDI_P": idi_p,
         "IS_events": is_events,
         "IP_nonevents": ip_nonevents,
         "p_old": p_old,
         "p_new": p_new,
         "y": y,
         "n_used": int(len(y)),
+        "n_boot": int(n_boot),
         "apparent": bool(apparent),
         "layer": str(layer or ""),
         "bootstrap": "locked_predictions",

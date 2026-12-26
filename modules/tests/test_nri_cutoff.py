@@ -7,7 +7,12 @@ from modules.config.outcome import inherited_nri_old_is_explicit
 from modules.config.outcome import inherited_nri_new_is_explicit
 from modules.pipeline_core import nri_old_arms
 from modules.pipeline_core import nri_new_label, nri_pair_new_specs
-from modules.stats.nri_cir import _normalize_nri_cutoff, nri_from_probs
+from modules.stats.nri_cir import (
+    _bootstrap_two_sided_p,
+    _normalize_nri_cutoff,
+    idi_from_probs,
+    nri_from_probs,
+)
 
 
 def test_three_class_cutoff():
@@ -36,6 +41,38 @@ def test_nri_from_locked_probs():
     assert res["apparent"] is False
     assert res["bootstrap"] == "locked_predictions"
     assert np.isfinite(res["NRI_total"])
+    assert np.isfinite(res["NRI_total_P"])
+    assert res["n_boot"] == 50
+
+
+def test_bootstrap_two_sided_p_plus_one_and_cap():
+    # All draws strictly positive: both tails get the plus-one correction.
+    assert np.isclose(_bootstrap_two_sided_p([1.0] * 25), 2.0 / 26.0)
+    # Both tails are large: two-sided doubling is capped at 1.
+    assert _bootstrap_two_sided_p([-1.0] * 10 + [1.0] * 10) == 1.0
+    assert np.isnan(_bootstrap_two_sided_p([np.nan] * 25))
+
+
+def test_nri_and_idi_bootstrap_p_use_same_draws_as_ci():
+    """A uniformly positive locked risk change yields the plus-one P floor."""
+    n = 200
+    y = np.asarray(([0, 1] * (n // 2)), dtype=int)
+    p_old = np.full(n, 0.2)
+    p_new = np.where(y == 1, 0.8, 0.2)
+    b = 50
+    nri_res = nri_from_probs(
+        p_old, p_new, y, cutoff=(0.0, 0.3, 0.7, 1.0), n_boot=b, seed=3,
+        apparent=False, layer="test",
+    )
+    idi_res = idi_from_probs(
+        p_old, p_new, y, n_boot=b, seed=3, apparent=False, layer="test",
+    )
+    floor = 2.0 / (b + 1.0)
+    assert np.isclose(nri_res["NRI_total"], 1.0)
+    assert np.isclose(nri_res["NRI_total_P"], floor)
+    assert np.isclose(idi_res["IDI"], 0.6)
+    assert np.isclose(idi_res["IDI_P"], floor)
+    assert nri_res["n_boot"] == b and idi_res["n_boot"] == b
 
 
 def test_reader_pair_splits_and_clinical_columns_stay_one():

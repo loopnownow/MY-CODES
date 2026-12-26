@@ -303,6 +303,7 @@ def phase_emit_results(ctx: PipelineContext) -> None:
         corr_ref_tables=corr_ref_tables,
         seed=cfg.SEED, train_ratio=cfg.TRAIN_RATIO, out_dir=cfg.OUT_DIR,
         combined_info=combined_info, external_results=external_results,
+        external_layers=ctx.external_layers,
         advanced_info=advanced_info,
         subgroup_results=subgroup_results,
         run_status=run_status.as_dict(),
@@ -2338,8 +2339,183 @@ def _combined_all_scores(cc):
             )
 
 
+def _fallback_dca_layer(layer, dataset_label: str) -> None:
+    """无联合模型回退的 DCA：用阅片列原始 0/1 值走主路径 DCA 例程。
+
+    DCA_CURVES 里的列可以来自建模帧，也可以是被 SKIP_CLIN_FEATURES 丢掉、
+    由 ``_analysis_clin`` 从 pre_skip_clin 补回的阅片/病理对照列。
+    """
+    if not bool(getattr(cfg, "DO_DCA", False)):
+        return
+    ml_dca = _add_reader_to_dca({}, _analysis_clin(layer))
+    if not ml_dca:
+        return
+    ok = np.ones(len(layer.label), dtype=bool)
+    for value in ml_dca.values():
+        ok &= np.isfinite(np.asarray(value, dtype=float))
+    if int(ok.sum()) < 10:
+        print(
+            f"  ⚠ DCA [{dataset_label}] fallback: 有效 n={int(ok.sum())} < 10 — skip",
+            flush=True,
+        )
+        return
+    plot_dca(
+        {k: np.asarray(v)[ok] for k, v in ml_dca.items()},
+        layer.label[ok],
+        dataset_label=dataset_label,
+    )
+
+
+def _fallback_nri_blocks(cc) -> list:
+    """无联合模型回退的 NRI/IDI：阅片列原始 0/1 值作为锁定风险。
+
+    逐层（test 优先，其次 train）输出；每个 NRI_MODEL_OLD 与对应的
+    NRI_MODEL_NEW 一一配对各算一份。test 是锁死模型的评估层
+    （apparent=False），train 是 development 层（apparent=True）。
+    """
+    data = cc.data
+    res_test = cc.res_test
+    run_status = cc.run_status
+
+    old_spec = getattr(cfg, "NRI_MODEL_OLD", ["clinical"])
+    new_spec = getattr(cfg, "NRI_MODEL_NEW", ["combined"])
+    cutoff = getattr(cfg, "NRI_CUTOFF", [0.0, 0.3, 0.7, 1.0])
+
+    reader_pool: list = []
+    for key in ("READER_COLS", "FORCE_CLIN_FOR_ROC", "DCA_CURVES"):
+        for name in list(getattr(cfg, key, None) or []):
+            text = str(name).strip()
+            if text and text not in reader_pool:
+                reader_pool.append(text)
+    arms = nri_old_arms(old_spec, readers=reader_pool, score_names=list(cc.tr_scores))
+    new_per_arm, paired = nri_pair_new_specs(new_spec, arms)
+    if paired:
+        print(f"  NRI/IDI pairing: old/new 一一对应（{len(arms)} 对）", flush=True)
+
+    jobs: list = []
+    if res_test is not None and getattr(data, "test", None) is not None \
+            and len(data.test.label) >= 10:
+        jobs.append(("test", data.test, False))
+    if getattr(data, "train", None) is not None and len(data.train.label) >= 10:
+        jobs.append(("train", data.train, True))
+
+    blocks: list = []
+    for layer_name, layer, apparent in jobs:
+        frame = _analysis_clin(layer)
+        y_layer = np.asarray(layer.label)
+        gmap = group_label_map(layer)
+        for i, arm in enumerate(arms):
+            new_arm = new_per_arm[i]
+            new_label = nri_new_label(new_arm)
+            label = arm[0] if len(arm) == 1 else ", ".join(arm)
+            slug = _nri_slug(label)
+            try:
+                print(
+                    f"  NRI/IDI fallback layer={layer_name} apparent={apparent}  "
+                    f"old={arm} new={new_arm}",
+                    flush=True,
+                )
+                x1 = resolve_model_frame(
+                    arm, frame, [], None,
+                    side_name="NRI_OLD", score_payload=None,
+                )
+                x2 = resolve_model_frame(
+                    new_arm, frame, [], None,
+                    side_name="NRI_NEW", score_payload=None,
+                )
+                if x1.shape[1] != 1 or x2.shape[1] != 1:
+                    raise ValueError(
+                        "fallback NRI/IDI 需要一侧一列阅片列；"
+                        f"old={list(x1.columns)} new={list(x2.columns)}"
+                    )
+                p_old = pd.to_numeric(
+                    x1.iloc[:, 0], errors="coerce"
+                ).to_numpy(dtype=float)
+                p_new = pd.to_numeric(
+                    x2.iloc[:, 0], errors="coerce"
+                ).to_numpy(dtype=float)
+                nri_one = nri_from_probs(
+                    p_old, p_new, y_layer, cutoff=cutoff, seed=cfg.SEED,
+                    apparent=apparent, layer=layer_name,
+                )
+                print(
+                    f"  NRI [{label}] total = {nri_one['NRI_total']:.4f}  "
+                    f"(layer={layer_name} apparent={apparent} "
+                    f"n={nri_one.get('n_used')} bins={nri_one.get('n_risk_bins')} "
+                    f"cutoff={nri_one.get('cutoff')})",
+                    flush=True,
+                )
+                chord_label = layer_name if i == 0 else f"{layer_name}_{slug}"
+                counts = nri_one.get("chord_counts")
+                chord_file = ""
+                if counts and sum(counts) > 0:
+                    n0, n1 = gmap.get(0, "Negative"), gmap.get(1, "Positive")
+                    chord_a, chord_b, chord_c, chord_d = chord_sector_labels(n0, n1)
+                    cir_plot(
+                        counts,
+                        a=chord_a,
+                        b=chord_b,
+                        c=chord_c,
+                        d=chord_d,
+                        title_0=f"Reclassification ({n0})",
+                        title_1=f"Reclassification ({n1})",
+                        dataset_label=chord_label,
+                    )
+                    chord_file = f"chord_{chord_label}.png"
+                nri_one["group_labels"] = gmap
+                idi_one = None
+                idi_file = ""
+                try:
+                    idi_one = idi_from_probs(
+                        nri_one["p_old"], nri_one["p_new"], nri_one["y"],
+                        seed=cfg.SEED, apparent=apparent, layer=layer_name,
+                    )
+                    print(
+                        f"  IDI [{label}] ({layer_name} N={idi_one.get('n_used')}) "
+                        f"= {idi_one['IDI']:.4f}  "
+                        f"(95% CI {idi_one['IDI_CI_low']:.4f}–{idi_one['IDI_CI_high']:.4f})",
+                        flush=True,
+                    )
+                    idi_one["group_labels"] = gmap
+                    if layer_name == "test":
+                        idi_stem = "idi" if i == 0 else f"idi_{slug}"
+                    else:
+                        idi_stem = (
+                            f"idi_{layer_name}" if i == 0
+                            else f"idi_{layer_name}_{slug}"
+                        )
+                    plot_idi(
+                        idi_one,
+                        dataset_label=layer_name,
+                        group_labels=gmap,
+                        file_stem=idi_stem,
+                    )
+                    idi_file = f"{idi_stem}.png"
+                except Exception as exc:
+                    run_status.warn(
+                        f"IDI {layer_name} {label}", exc,
+                    )
+                blocks.append({
+                    "nri": nri_one,
+                    "idi": idi_one,
+                    "old_label": label,
+                    "new_label": new_label,
+                    "chord_file": chord_file,
+                    "idi_file": idi_file,
+                })
+            except Exception as exc:
+                run_status.warn(f"NRI {layer_name} {label}", exc)
+    return blocks
+
+
 def _combined_fallback(cc):
-    """无联合模型回退：仅入选特征 + 可选分数曲线。"""
+    """无联合模型回退：入选特征/ROC + 阅片列 DCA 与 NRI/IDI。
+
+    没有 Clinical / RadScore / Combined 概率时，DCA 与 NRI/IDI 仍从
+    ``_analysis_clin`` 取 FORCE_CLIN_FOR_ROC / DCA_CURVES 的阅片列（0/1）
+    直接跑主路径的 plot_dca、nri_from_probs、idi_from_probs 例程；不会在
+    配置里强造任何 Clinical 模型。
+    """
     apply_train_rad = cc.apply_train_rad
     data = cc.data
     external_layers = cc.external_layers
@@ -2367,6 +2543,30 @@ def _combined_fallback(cc):
         if ml_e:
             plot_roc(ml_e, layer.label, dataset_label=ds_label, val_mode=val_mode)
             _maybe_td_rocs(ds_label, ml_e, layer)
+
+    # 无联合模型时，阅片列/对照列仍走主路径 DCA 与 NRI/IDI。
+    _fallback_dca_layer(data.train, "train")
+    if res_test is not None and len(data.test.label) > 0:
+        _fallback_dca_layer(data.test, "test")
+
+    nri_blocks: list = []
+    if getattr(cfg, "DO_NRI", False):
+        nri_blocks = _fallback_nri_blocks(cc)
+        nri_result = nri_blocks[0]["nri"] if nri_blocks else None
+        idi_result = nri_blocks[0]["idi"] if nri_blocks else None
+        cc.combined_info = {
+            "nomo": cc.nomo,
+            "nri": nri_result,
+            "idi": idi_result,
+            "nri_blocks": nri_blocks,
+            "group_labels": group_label_map(data.train),
+            "clin_feat_combined": cc.clin_feat_combined,
+            "p_clin_tr": None,
+            "p_rad_tr": None,
+            "clin_score_all": None,
+            "comb_score_all": None,
+            "val_mode": cc.val_mode,
+        }
 
 
 

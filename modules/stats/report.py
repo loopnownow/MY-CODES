@@ -725,6 +725,14 @@ def _fmt_ci(lo, hi) -> str:
     return "NA"
 
 
+def _fmt_optional_p(value) -> str:
+    """Render a bootstrap P; absent/non-finite fields display as an em dash."""
+    if value is None:
+        return "—"
+    text = _fmt_p(value)
+    return "—" if text == "NA" else text
+
+
 def _nri_old_label(block: Dict[str, Any]) -> str:
     named = str((block or {}).get("old_label") or "").strip()
     if named:
@@ -794,10 +802,27 @@ def _nri_idi_section_html(combined_info: Optional[Dict[str, Any]], out_dir: str)
                 "incremental value. " + note
             )
         if cutoff_txt:
-            note += f" Risk cutoffs: {cutoff_txt}."
+            note += f" Risk cutoffs: {_esc(cutoff_txt)}."
+        if isinstance(nri_res, dict) and nri_res.get("n_used") is not None:
+            note += f" N = {int(nri_res['n_used'])}."
+        n_boot = None
+        for res in (nri_res, idi_res):
+            if isinstance(res, dict) and res.get("n_boot") is not None:
+                n_boot = int(res["n_boot"])
+                break
+        if n_boot is None:
+            n_boot = getattr(cfg, "BOOTSTRAP_N", None)
+        p_note = (
+            " Two-sided empirical bootstrap P uses the same finite resamples as the 95% CI "
+            "with plus-one smoothing: P = 2 x min[(#<=0+1)/(B+1), (#>=0+1)/(B+1)], "
+            "capped at 1"
+        )
+        if n_boot is not None:
+            p_note += f" (B = {int(n_boot)})"
+        note += p_note + "."
         parts = [
             f'<section><h2>F. NRI / IDI ({_esc(old_label)} → {_esc(new_label)})</h2>',
-            f'<p class="note">{_esc(note)}</p>',
+            f'<p class="note">{note}</p>',
         ]
         rows = []
         if isinstance(nri_res, dict):
@@ -808,6 +833,7 @@ def _nri_idi_section_html(combined_info: Optional[Dict[str, Any]], out_dir: str)
                     "95% CI": _fmt_ci(
                         nri_res.get("NRI_events_CI_low"), nri_res.get("NRI_events_CI_high")
                     ),
+                    "P value": _fmt_optional_p(nri_res.get("NRI_events_P")),
                 },
                 {
                     "Metric": f"NRI ({name0})",
@@ -816,6 +842,7 @@ def _nri_idi_section_html(combined_info: Optional[Dict[str, Any]], out_dir: str)
                         nri_res.get("NRI_nonevents_CI_low"),
                         nri_res.get("NRI_nonevents_CI_high"),
                     ),
+                    "P value": _fmt_optional_p(nri_res.get("NRI_nonevents_P")),
                 },
                 {
                     "Metric": "NRI total",
@@ -823,6 +850,7 @@ def _nri_idi_section_html(combined_info: Optional[Dict[str, Any]], out_dir: str)
                     "95% CI": _fmt_ci(
                         nri_res.get("NRI_total_CI_low"), nri_res.get("NRI_total_CI_high")
                     ),
+                    "P value": _fmt_optional_p(nri_res.get("NRI_total_P")),
                 },
             ])
         if isinstance(idi_res, dict):
@@ -833,16 +861,19 @@ def _nri_idi_section_html(combined_info: Optional[Dict[str, Any]], out_dir: str)
                     "Metric": "IDI",
                     "Estimate": f"{idi_res['IDI']:.4f}",
                     "95% CI": _fmt_ci(idi_res.get("IDI_CI_low"), idi_res.get("IDI_CI_high")),
+                    "P value": _fmt_optional_p(idi_res.get("IDI_P")),
                 },
                 {
                     "Metric": f"IS ({name1})",
                     "Estimate": f"{is_v:.4f}" if np.isfinite(float(is_v)) else "NA",
                     "95% CI": "—",
+                    "P value": "—",
                 },
                 {
                     "Metric": f"IP ({name0})",
                     "Estimate": f"{ip_v:.4f}" if np.isfinite(float(ip_v)) else "NA",
                     "95% CI": "—",
+                    "P value": "—",
                 },
             ])
         table_id = "nri-idi-merged" if i == 0 else f"nri-idi-merged-{i + 1}"
@@ -1377,16 +1408,19 @@ def _table1_multiheader_html(
     t_train: Optional[pd.DataFrame],
     t_test: Optional[pd.DataFrame],
     elem_id: str = "table1-train-test",
+    validation_tables: Optional[List[tuple[str, pd.DataFrame]]] = None,
 ) -> str:
     """
     三行表头：
-      行1 Split: Train | Test
+      行1 Split: Train | Test | Validation…
       行2 Group: Pathologic_Grade | non_...
       行3 n=128 | n=611
     Align by parent variable, then by level label under that parent.
     Do not set_index('Variable'): level names repeat across markers.
+    Validation tables are optional (label, cleaned Table 1) pairs provided by
+    the pipeline's external layers; no-validation callers keep the old layout.
     """
-    if t_train is None and t_test is None:
+    if t_train is None and t_test is None and not validation_tables:
         return ""
 
     def _prep(df):
@@ -1396,27 +1430,45 @@ def _table1_multiheader_html(
         return df.loc[:, keep].copy() if keep else df.copy()
 
     t_train, t_test = _prep(t_train), _prep(t_test)
+    validations: list[dict[str, Any]] = []
+    for item in validation_tables or []:
+        try:
+            label, vdf = item
+        except (TypeError, ValueError):
+            continue
+        vdf = _prep(vdf)
+        if vdf is None or len(vdf) == 0:
+            continue
+        vgroups = _group_columns(vdf)
+        if not vgroups and not _vs_columns(vdf):
+            continue
+        validations.append({
+            "label": str(label),
+            "df": vdf,
+            "groups": vgroups,
+            "vs": _vs_columns(vdf),
+            "n": len(vgroups),
+        })
 
     g_tr = _group_columns(t_train) if t_train is not None else []
     g_te = _group_columns(t_test) if t_test is not None else []
     vs_tr = _vs_columns(t_train) if t_train is not None else []
     vs_te = _vs_columns(t_test) if t_test is not None else []
-    n_tr, n_te = len(g_tr), len(g_te)
+    # (label, group columns, vs columns) in display order: Train, Test, Validation….
+    splits = [("Train", g_tr, vs_tr), ("Test", g_te, vs_te)]
+    splits += [(v["label"], v["groups"], v["vs"]) for v in validations]
 
     def _rowspan_headers(cols) -> str:
         return "".join(f'<th rowspan="3">{_esc(_format_header(c))}</th>' for c in cols)
 
     r1 = '<th rowspan="3" class="col-first">Variable</th>'
-    if n_tr:
-        r1 += f'<th colspan="{n_tr}">Train</th>'
-    if n_te:
-        r1 += f'<th colspan="{n_te}">Test</th>'
-    if n_tr:
-        r1 += '<th rowspan="3">P value (Train)</th>'
-        r1 += _rowspan_headers(vs_tr)
-    if n_te:
-        r1 += '<th rowspan="3">P value (Test)</th>'
-        r1 += _rowspan_headers(vs_te)
+    for label, groups, _vs in splits:
+        if groups:
+            r1 += f'<th colspan="{len(groups)}">{_esc(label)}</th>'
+    for label, groups, vs in splits:
+        if groups:
+            r1 += f'<th rowspan="3">P value ({_esc(label)})</th>'
+            r1 += _rowspan_headers(vs)
     r1 = f"<tr>{r1}</tr>"
 
     def _hdr_names(cols):
@@ -1433,8 +1485,8 @@ def _table1_multiheader_html(
             cells.append(f"<th>n={n}</th>" if n is not None else "<th></th>")
         return "".join(cells)
 
-    r2 = "<tr>" + _hdr_names(g_tr) + _hdr_names(g_te) + "</tr>"
-    r3 = "<tr>" + _hdr_ns(g_tr) + _hdr_ns(g_te) + "</tr>"
+    r2 = "<tr>" + "".join(_hdr_names(g) for _label, g, _vs in splits) + "</tr>"
+    r3 = "<tr>" + "".join(_hdr_ns(g) for _label, g, _vs in splits) + "</tr>"
     thead = f"<thead>\n{r1}\n{r2}\n{r3}\n</thead>"
 
     def _td_vals(row, cols):
@@ -1470,59 +1522,62 @@ def _table1_multiheader_html(
         cls = "col-first indent" if indent else "col-first"
         return f'<td class="{cls}">{_esc(str(name).lstrip())}</td>'
 
-    blocks_tr = _table1_variable_blocks(t_train) if t_train is not None else []
-    blocks_te = _table1_variable_blocks(t_test) if t_test is not None else []
-    tr_map = {b["variable"]: b for b in blocks_tr}
-    te_map = {b["variable"]: b for b in blocks_te}
-    order_parents = [b["variable"] for b in blocks_tr]
+    block_sets = [
+        _table1_variable_blocks(t_train) if t_train is not None else [],
+        _table1_variable_blocks(t_test) if t_test is not None else [],
+    ]
+    block_sets += [_table1_variable_blocks(v["df"]) for v in validations]
+    maps = [{b["variable"]: b for b in blocks} for blocks in block_sets]
+    order_parents = [b["variable"] for b in block_sets[0]]
     seen = set(order_parents)
-    for b in blocks_te:
-        if b["variable"] not in seen:
-            order_parents.append(b["variable"])
-            seen.add(b["variable"])
+    for blocks in block_sets[1:]:
+        for b in blocks:
+            if b["variable"] not in seen:
+                order_parents.append(b["variable"])
+                seen.add(b["variable"])
 
     body_rows = []
     for parent in order_parents:
-        btr = tr_map.get(parent)
-        bte = te_map.get(parent)
-        hdr_tr = None if btr is None else btr["header"]
-        hdr_te = None if bte is None else bte["header"]
+        blocks = [bmap.get(parent) for bmap in maps]
+        hdrs = [None if b is None else b["header"] for b in blocks]
         cells = [_name_cell(parent)]
-        cells += _td_vals(hdr_tr, g_tr)
-        cells += _td_vals(hdr_te, g_te)
-        cells += _td_p(hdr_tr, n_tr > 0)
-        cells += _td_vs(hdr_tr, vs_tr)
-        cells += _td_p(hdr_te, n_te > 0)
-        cells += _td_vs(hdr_te, vs_te)
+        for i, (_label, groups, _vs) in enumerate(splits):
+            cells += _td_vals(hdrs[i], groups)
+        for i, (_label, groups, vs) in enumerate(splits):
+            cells += _td_p(hdrs[i], len(groups) > 0)
+            cells += _td_vs(hdrs[i], vs)
         body_rows.append("<tr>" + "".join(cells) + "</tr>")
 
-        lev_order = [lab for lab, _ in (btr["levels"] if btr else [])]
+        lev_order = [lab for lab, _ in (blocks[0]["levels"] if blocks and blocks[0] else [])]
         seen_lev = set(lev_order)
-        for lab, _ in (bte["levels"] if bte else []):
-            if lab not in seen_lev:
-                lev_order.append(lab)
-                seen_lev.add(lab)
-        lev_tr = {lab: s for lab, s in (btr["levels"] if btr else [])}
-        lev_te = {lab: s for lab, s in (bte["levels"] if bte else [])}
+        for b in blocks[1:]:
+            for lab, _ in (b["levels"] if b else []):
+                if lab not in seen_lev:
+                    lev_order.append(lab)
+                    seen_lev.add(lab)
+        lev_maps = [{lab: s for lab, s in (b["levels"] if b else [])} for b in blocks]
         for lab in lev_order:
             cells = [_name_cell(lab)]
-            cells += _td_vals(lev_tr.get(lab), g_tr)
-            cells += _td_vals(lev_te.get(lab), g_te)
-            cells += _td_p(lev_tr.get(lab), n_tr > 0)
-            cells += _td_vs(lev_tr.get(lab), vs_tr)
-            cells += _td_p(lev_te.get(lab), n_te > 0)
-            cells += _td_vs(lev_te.get(lab), vs_te)
+            for i, (_label, groups, _vs) in enumerate(splits):
+                cells += _td_vals(lev_maps[i].get(lab), groups)
+            for i, (_label, groups, vs) in enumerate(splits):
+                cells += _td_p(lev_maps[i].get(lab), len(groups) > 0)
+                cells += _td_vs(lev_maps[i].get(lab), vs)
             body_rows.append("<tr>" + "".join(cells) + "</tr>")
 
     tbody = "<tbody>\n" + "\n".join(body_rows) + "\n</tbody>"
+    validation_note = (
+        " Validation columns contain the external validation layer(s)."
+        if validations else ""
+    )
     return (
         f'<div class="table-wrap"><table class="threeline multihead" id="{_esc(elem_id)}">\n'
         f'<caption>Table 1</caption>\n'
         f"{thead}\n{tbody}\n</table>"
         f'<p class="table-note"><span class="note-label">Note:</span> '
         f"Shared Variable rows; blank cells when absent in one split. "
-        f"Significance stars are appended to P value."
-        f"{(' ' + _multi_group_p_note()) if (vs_tr or vs_te) else ''}"
+        f"Significance stars are appended to P value.{validation_note}"
+        f"{(' ' + _multi_group_p_note()) if any(vs for _l, _g, vs in splits) else ''}"
         f"</p></div>"
     )
 
@@ -1569,8 +1624,69 @@ def _multigroup_split_tables(data):
     return _one(tr_c, tr_g), _one(te_c, te_g)
 
 
-def _table1_train_test_section(res_train, res_test, data=None) -> str:
-    """B. Table 1 合并 Train/Test（三行表头 + 按父变量对齐水平行）。"""
+def _table1_validation_tables(
+    external_layers: Optional[list],
+) -> List[tuple[str, pd.DataFrame]]:
+    """Build Validation Table 1 frames from pipeline external layers.
+
+    Uses the same ``clinical._build_table1`` rules as Train/Test on the
+    encoded external ``clin`` and ``label`` arrays.  Labels come from the
+    configured display names, falling back to the layer's ``group`` values.
+    A single layer is labelled Validation; multiple layers include layer names.
+    """
+    layers = list(external_layers or [])
+    rows: List[tuple[str, pd.DataFrame]] = []
+    if not layers:
+        return rows
+    from types import SimpleNamespace
+    from modules.stats.clinical import _build_table1
+
+    for entry in layers:
+        if not isinstance(entry, dict):
+            continue
+        layer = entry.get("data")
+        if layer is None:
+            continue
+        clin = getattr(layer, "clin", None)
+        label = getattr(layer, "label", None)
+        if clin is None or label is None:
+            continue
+        y = np.asarray(label).astype(int).ravel()
+        idx0 = np.where(y == 0)[0]
+        idx1 = np.where(y == 1)[0]
+        if len(idx0) == 0 or len(idx1) == 0:
+            continue
+        neg = str(getattr(cfg, "GROUP_DISPLAY_NEG", "") or "").strip()
+        pos = str(getattr(cfg, "GROUP_DISPLAY_POS", "") or "").strip()
+        group = getattr(layer, "group", None)
+        if group is not None:
+            gs = pd.Series(group).reset_index(drop=True)
+            if not neg and len(gs) > idx0[0]:
+                neg = str(gs.iloc[idx0[0]]).strip()
+            if not pos and len(gs) > idx1[0]:
+                pos = str(gs.iloc[idx1[0]]).strip()
+        neg = neg or "0"
+        pos = pos or "1"
+        try:
+            tbl = _build_table1(clin, idx0, idx1, neg, pos)
+            clean = _clean_table1_df(SimpleNamespace(table1=tbl))
+        except Exception as exc:
+            print(f"  ⚠ Table 1 validation layer skipped: {exc}", flush=True)
+            continue
+        if clean is None or len(clean) == 0:
+            continue
+        name = str(entry.get("name") or "ext").strip() or "ext"
+        rows.append((name, clean))
+
+    if len(rows) == 1:
+        return [("Validation", rows[0][1])]
+    return [(f"Validation ({name})", table) for name, table in rows]
+
+
+def _table1_train_test_section(
+    res_train, res_test, data=None, external_layers: Optional[list] = None,
+) -> str:
+    """B. Table 1 合并 Train/Test/(Validation)（三行表头 + 按父变量对齐水平行）。"""
     if not bool(getattr(cfg, "DO_BASELINE_TRAIN_TEST", True)):
         return ""
     multi = _multigroup_split_tables(data)
@@ -1579,7 +1695,8 @@ def _table1_train_test_section(res_train, res_test, data=None) -> str:
     else:
         t_tr = _clean_table1_df(res_train["clin"] if res_train else None)
         t_te = _clean_table1_df(res_test["clin"] if res_test else None)
-    if t_tr is None and t_te is None:
+    validation_tables = _table1_validation_tables(external_layers)
+    if t_tr is None and t_te is None and not validation_tables:
         return ""
     if t_tr is not None:
         t_tr = t_tr.drop(
@@ -1596,7 +1713,9 @@ def _table1_train_test_section(res_train, res_test, data=None) -> str:
         hc_from = str(getattr(data, "hc_relabel_from", "") or "")
         t_tr = apply_hc_to_table1(t_tr, getattr(data, "hc_train", None), hc_from)
         t_te = apply_hc_to_table1(t_te, getattr(data, "hc_test", None), hc_from)
-    body = _table1_multiheader_html(t_tr, t_te)
+    body = _table1_multiheader_html(
+        t_tr, t_te, validation_tables=validation_tables,
+    )
     return (
         '<section><h2>B. Table 1</h2>\n'
         f"{body}\n</section>"
@@ -2982,12 +3101,15 @@ def generate_results_html(data, res_all, res_train=None, res_test=None,
                            subgroup_results: Optional[list] = None,
                            run_status: Optional[Dict[str, Any]] = None,
                            assoc_info: Optional[Dict[str, Any]] = None,
-                           agreement_info: Optional[Dict[str, Any]] = None) -> str:
+                           agreement_info: Optional[Dict[str, Any]] = None,
+                           external_layers: Optional[list] = None) -> str:
     """
     组装完整 HTML 报告并写出到 {out_dir}/Results{子项目}.html。
     两两比较仍用 {阳性}_vs_{阴性}-results.html。
 
     external_results : 可选锁死评估记录（同亚组：splits/metrics/panels）
+    external_layers : 可选外验数据层列表（name/data），供 B. Table 1 的
+                      Validation 块用同一 _build_table1 口径生成基线列
     """
     from modules.utils import dry_run as _dry
     if seed is None:
@@ -3081,7 +3203,9 @@ def generate_results_html(data, res_all, res_train=None, res_test=None,
     ))
     html_parts.extend(_assoc_sections_html(assoc_info))
 
-    t1_dual = _table1_train_test_section(res_train, res_test, data=data)
+    t1_dual = _table1_train_test_section(
+        res_train, res_test, data=data, external_layers=external_layers,
+    )
     if t1_dual:
         html_parts.append(t1_dual)
 
