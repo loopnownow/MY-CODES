@@ -36,7 +36,7 @@ Marshall A, Altman DG, Holder RL, Royston P (2009) Combining estimates of intere
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Sequence, Union
+from typing import List, Optional, Sequence, Union
 
 import numpy as np
 import pandas as pd
@@ -58,8 +58,7 @@ from modules.utils.u_impute import (
     _GROUP_UNSET,
     _detect_categorical_cols,
     _resolve_stratify_col,
-    _decode_categoricals,
-    _encode_categoricals,
+    impute_categoricals_logistic,
     normalize_missing_literal,
 )
 
@@ -87,12 +86,10 @@ def _posterior_estimator(kind: str, seed: int, trees: int, depth, max_features):
 
 def _assert_observed_unchanged(df: pd.DataFrame, out: pd.DataFrame, impute_cols: Sequence[str]) -> None:
     """观察值在不同 draw 之间不得移动（移动到会静默污染分析）。"""
-    observed = df[impute_cols].notna()
-    if not np.array_equal(
-        out[impute_cols].where(observed).to_numpy(),
-        df[impute_cols].where(observed).to_numpy(),
-        equal_nan=True,
-    ):
+    observed = df[list(impute_cols)].notna()
+    left = out[list(impute_cols)].where(observed)
+    right = df[list(impute_cols)].where(observed)
+    if not left.equals(right):
         raise AssertionError("an observed cell changed during imputation")
 
 
@@ -102,7 +99,9 @@ def _miceforest_draws(
     impute_cols: Sequence[str],
     m: int,
     seed: int,
-    code_to_label: Dict[str, Dict[int, object]],
+    cat_cols: Sequence[str],
+    num_cols: Sequence[str],
+    stratify_col: str,
     verbose: bool,
 ) -> List[pd.DataFrame]:
     """LightGBM MICE 后端：一次跑出 m 份完整数据（缺包则显式 ImportError，不回退）。"""
@@ -128,11 +127,13 @@ def _miceforest_draws(
         out = work.copy()
         filled = kernel.complete_data(dataset=i)
         out[list(impute_cols)] = filled[list(impute_cols)].to_numpy()
-        if code_to_label:
-            out = _decode_categoricals(out, code_to_label)
+        if cat_cols:
+            out = impute_categoricals_logistic(
+                out, df, cat_cols, num_cols, stratify_col, seed + i, sample=True, verbose=verbose
+            )
         if "_impute_pool" in out.columns:
             out = out.drop(columns=["_impute_pool"])
-        _assert_observed_unchanged(df, out, impute_cols)
+        _assert_observed_unchanged(df, out, list(impute_cols) + list(cat_cols))
         draws.append(out)
         if verbose:
             print(f"  draw {i + 1}/{m}: missing after = {int(out[list(impute_cols)].isna().sum().sum())}")
@@ -181,15 +182,13 @@ def z_impute_mi(
 
     num_cols = [c for c in df.columns if pd.api.types.is_numeric_dtype(df[c]) and c != stratify_col]
     cat_cols: List[str] = []
-    code_to_label: Dict[str, Dict[int, object]] = {}
     work = df.copy()
     if include_categorical or categorical_cols is not None:
         cat_cols = _detect_categorical_cols(work, stratify_col, categorical_cols)
-        if cat_cols:
-            work, code_to_label = _encode_categoricals(work, cat_cols)
 
-    impute_cols = num_cols + cat_cols
-    if not impute_cols:
+    num_cols = [c for c in num_cols if c not in cat_cols]
+    impute_cols = list(num_cols)
+    if not impute_cols and not cat_cols:
         raise ValueError("no imputable columns")
     if method not in MI_BACKENDS:
         raise ValueError(f"unknown MI method {method!r}; choose from {MI_BACKENDS}")
@@ -201,7 +200,7 @@ def z_impute_mi(
         print(f"Missing cells: {n_cells}")
 
     if method == "miceforest":
-        return _miceforest_draws(work, df, impute_cols, m, seed, code_to_label, verbose)
+        return _miceforest_draws(work, df, impute_cols, m, seed, cat_cols, num_cols, stratify_col, verbose)
 
     groups = sorted(work[stratify_col].dropna().unique(), key=str)
     draws: List[pd.DataFrame] = []
@@ -236,13 +235,15 @@ def z_impute_mi(
             )
             out.loc[mask, valid] = imputer.fit_transform(g_data[valid])
 
-        if code_to_label:
-            out = _decode_categoricals(out, code_to_label)
+        if cat_cols:
+            out = impute_categoricals_logistic(
+                out, df, cat_cols, num_cols, stratify_col, seed + draw, sample=True, verbose=verbose
+            )
         if "_impute_pool" in out.columns:
             out = out.drop(columns=["_impute_pool"])
 
         # Observed cells must not move between draws.
-        _assert_observed_unchanged(df, out, impute_cols)
+        _assert_observed_unchanged(df, out, list(impute_cols) + list(cat_cols))
 
         draws.append(out)
         if verbose:
