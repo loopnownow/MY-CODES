@@ -504,7 +504,7 @@ def z_impute_longitudinal(
             continue
         if order[time_col].duplicated().any():
             raise ValueError(
-                f"duplicate visit order for one patient and group; ask the owner"
+                "duplicate visit order for one patient and group; ask the owner"
             )
         t = _time_index(order[time_col])
         for col in cols:
@@ -603,7 +603,6 @@ def z_impute(data: Union[str, pd.DataFrame], sheet: Optional[str] = None,
 
     # —— 分类列（可选）——
     cat_cols: List[str] = []
-    code_to_label: Dict[str, Dict[int, object]] = {}
     work = df.copy()
     if include_categorical or categorical_cols is not None:
         cat_cols = _detect_categorical_cols(work, stratify_col, categorical_cols)
@@ -667,7 +666,6 @@ def z_impute(data: Union[str, pd.DataFrame], sheet: Optional[str] = None,
         if omit is None:
             omit = method == "knn"
         fit_src = work.loc[g_mask, valid_cols].copy()
-        original_missing = df.loc[g_mask, valid_cols].isna()
         if omit and method in ("knn", "missForest"):
             fit_src = _mask_group_outliers(fit_src)
 

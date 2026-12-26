@@ -36,7 +36,7 @@ Marshall A, Altman DG, Holder RL, Royston P (2009) Combining estimates of intere
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Sequence, Union
+from typing import List, Optional, Sequence, Union
 
 import numpy as np
 import pandas as pd
