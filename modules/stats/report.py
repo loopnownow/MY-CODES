@@ -794,10 +794,12 @@ def _nri_idi_section_html(combined_info: Optional[Dict[str, Any]], out_dir: str)
                 "incremental value. " + note
             )
         if cutoff_txt:
-            note += f" Risk cutoffs: {cutoff_txt}."
+            note += f" Risk cutoffs: {_esc(cutoff_txt)}."
+        if isinstance(nri_res, dict) and nri_res.get("n_used") is not None:
+            note += f" N = {int(nri_res['n_used'])}."
         parts = [
             f'<section><h2>F. NRI / IDI ({_esc(old_label)} → {_esc(new_label)})</h2>',
-            f'<p class="note">{_esc(note)}</p>',
+            f'<p class="note">{note}</p>',
         ]
         rows = []
         if isinstance(nri_res, dict):
