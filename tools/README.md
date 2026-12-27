@@ -19,6 +19,7 @@
 | `verify-refs/` | 引用核验与 BibTeX：OpenAlex / PubMed / Scholar 检索、元数据抽取、格式化、核验、撤稿扫描 | `_common.py` + 8 个 CLI；上游 MIT 见 `LICENSE_NOTE.txt`；联网脚本过网络闸（见下节） |
 | `lit-fulltext/` | OA 全文批量取回（Unpaywall / PMC / EuropePMC / OpenAlex / Crossref / arXiv） | `fetch.py`；付费墙只写 `manual_needed.txt`；`LICENSE_NOTE.txt` 记上游 |
 | `manuscript-qc/` | 稿面 QC 检测器：改写保真（数字/引用不漂移）、句长多样性与 Introduction/Discussion 引用覆盖/配额 | `check_rewrite_fidelity.py`、`check_sentence_variety.py`、`check_citation_coverage.py`；离线、stdlib；`--json` 输出机器可读结果 |
+| `checks/` | 投稿包上传件四查：非投稿用语、批注、修订与内部元数据、AI 使用一致性 | `check_submission_hygiene.py <submission-folder> [--include GLOB] [--exclude GLOB] [--json]`；离线，需 `openpyxl` 与 `pypdf`（PDF 文本/批注）；逐文件 PASS/FAIL + 命中清单 |
 | `vocab-harvest/` | 语料措辞计数：重建 IMRAD 段落层、统计句首/句尾短语；另含 glossary 索引生成器 | `harvest_sections.py`、`harvest_write_phrases.py`、`sync_glossary_index.py`；需 `GLOSSARY_ROOT`（`<GROK_ROOT>\_Library\glossary`，读 `banks\paras.jsonl`）与 `SKILLS_ROOT`（ban 词表），缺则 exit 1；`sync_glossary_index.py` 默认 dry-run，`--apply` 才写回 `index.csv` |
 | `draw-flowchart/` | STROBE 流程图生成（type B expanded；`--json` + `--out`，n-audit 缺数即非零）。默认 A 走 `python -m modules.flowfigure.cli`。`draw_strobe_flow.py` 已退役 | `draw_strobe_flow_expanded.py`；项目常量留在课题 `ref/figure1_strobe.json` |
 | `visualization/` | 技能树可视化编译器（registry / runtime-flow / gates / ARCHITECTURE → typed IR → HTML） | `gen_visualization.py`；需 `SKILLS_ROOT`/`MY_SKILLS`，输出用 `--out` 或 `MY_SKILLS_VIZ_OUT`；需 `pyyaml` |
