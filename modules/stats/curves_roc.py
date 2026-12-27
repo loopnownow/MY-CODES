@@ -79,15 +79,27 @@ def _resolve_n_boot(n_boot: Optional[int] = None) -> int:
 
 def _boot_auc_ci(y: np.ndarray, prob: np.ndarray, n_boot: Optional[int] = None,
                   seed: Optional[int] = None) -> np.ndarray:
-    """Bootstrap AUC 95% 置信区间。"""
+    """Outcome-stratified bootstrap AUC 95% CI.
+
+    Events and non-events are resampled separately with replacement (same
+    counts as the observed classes), so every replicate keeps both outcome
+    classes. The split itself is fixed by the caller (plot_roc is called per
+    dataset label).
+    """
     n_boot = _resolve_n_boot(n_boot)
     rng = np.random.RandomState(seed)
-    n = len(y)
+    y = np.asarray(y).astype(int)
+    prob = np.asarray(prob, dtype=float)
+    pos = np.where(y == 1)[0]
+    neg = np.where(y == 0)[0]
+    if len(pos) == 0 or len(neg) == 0:
+        return np.array([np.nan, np.nan])
     aucs = []
     for _ in range(n_boot):
-        idx = rng.randint(0, n, n)
-        if len(np.unique(y[idx])) < 2:
-            continue
+        idx = np.concatenate([
+            rng.choice(neg, size=len(neg), replace=True),
+            rng.choice(pos, size=len(pos), replace=True),
+        ])
         aucs.append(roc_auc_score(y[idx], prob[idx]))
     if len(aucs) == 0:
         return np.array([np.nan, np.nan])
