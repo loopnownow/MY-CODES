@@ -8,6 +8,7 @@
 |---|---|
 | `db_core.py` | 公共核心：常量 / DDL / `Ingestor`（三层去重、blob、fact/entity）/ 解档 / 台账 / 归档归位 / 移动校验 |
 | `common.py` | 表格读写与 sha256：`read_any` / `write_workbook` / `ledger_write` |
+| `add_phi_sheets.py` | 给现行子工程 `<slug>.xlsx` 追加固定 `phi` 工作单（一行一个 `person`，`Patient_ID`=`uid`=`family_uid`，从家族 `_PHI` 的 `id`/`id_number` 镜像；OOXML 直改，其他 zip 成员逐字节不变；幂等；默认 dry-run 只出计数/哈希；不打印身份值） |
 | `build_code_db.py` | 按 `--family` + `--code` 建 `<db-root>\<family>\_PHI\<family>db`；`--share-archives` 档内表入库；`--strict-leaf` 叶内残留校验 |
 | `merge_tables.py` | 按项目合并散表（`ADAPTERS`：`SCH/ly_SCH`、`OC`、`PCOS/zar_PCOS3D`） |
 | `verify_db.py` | 只读校验：integrity / schema / 计数 / 引用 / 台账 / 新口径 |
@@ -99,11 +100,17 @@ python -B tools/db-library/leaf_raw_pack.py    --family MHE_AN
 
 # 4) 只读校验
 python -B tools/db-library/verify_db.py --db "{RAW}/MHE_AN/_PHI/MHE_ANdb"
+
+# 5) 现行子工程工作簿补固定 phi 工作单（默认 dry-run；--apply 才写）
+python -B tools/db-library/add_phi_sheets.py --root <DataBase> --dry-run
+python -B tools/db-library/add_phi_sheets.py --root <DataBase> --apply
 ```
 
 公共参数：`--db-root`（默认 `{RAW}`）、`--batch`
 （批次名；新批次落 `{RAW}\_lab\db-runtime`，回放历史走 `{DEL}\harvested`）、`--family` / `--code`。`merge_tables.py`
 另有 `--stamp YYYYMMDD`。
+
+`add_phi_sheets.py` 只扫描 `<root>/<family>/<slug>/<slug>.xlsx` 的现行叶工作簿；`paper/` 叶、`FinalData_*.xlsx`、`__zip` 与 `id`/`_index.csv` 不在此工具范围。默认 dry-run，输出仅计数与哈希（可 `--json` / `--report-md`）；`--apply` 才原子写回，写前不覆盖目标、写后回读校验。身份源为 `<family>\_PHI\<family>db`；无 `id` 记录的 `person` 行仍建、身份列空。
 
 ### build_code_db.py
 
