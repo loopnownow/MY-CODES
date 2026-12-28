@@ -12,6 +12,8 @@ The check is read-only. It covers four upload-file checks:
    checklist/metadata, and portal answers, plus chat-residue terms.
 5. upload file names: leading/trailing/repeated spaces, space before the
    extension, non-ASCII characters, temporary or duplicate suffixes.
+6. manuscript internal names: internal dataset codes, local paths, file
+   extensions, and internal version/clean tokens in the upload text.
 
 The script prints one PASS/FAIL row per scanned upload file and an overall
 verdict. Optional --include / --exclude globs name the actual upload files;
@@ -66,6 +68,16 @@ NON_SUBMISSION_TERMS: list[tuple[str, str]] = [
 # MY-SKILLS/00_orchestrator/workflows/pre-submit-qc.md check 10.
 NAME_DUPLICATE_SUFFIX = re.compile(r"(?i)(\(\d+\)|(?:\b|_)(?:copy|final)(?:\b|_|$)|副本|~\$)")
 
+# Manuscript internal-name gate. Keep the built-in patterns aligned with
+# MY-RULES projects/manuscript-docx.md §M7 and MY-SKILLS
+# 00_orchestrator/workflows/pre-submit-qc.md check 12.
+INTERNAL_NAME_PATTERNS: list[tuple[str, str, int]] = [
+    ("internal dataset code", r"\b(?:ePIC|iPIC)\b", 0),
+    ("local file path", r"(?<![A-Za-z0-9])[A-Za-z]:\\|\bref\\", 0),
+    ("file extension", r"\.(?:docx|doc|xlsx|xls|csv|tsv|tiff?)\b", re.I),
+    ("internal version/clean token", r"_(?:V|R|P)\d+(?:\.\d+)?\b|_(?:clean|tracked)\b", re.I),
+]
+
 
 def filename_issues(rel: str) -> list[str]:
     """Return suspicious file-name patterns for one upload file (report only)."""
@@ -82,6 +94,41 @@ def filename_issues(rel: str) -> list[str]:
     if NAME_DUPLICATE_SUFFIX.search(name):
         issues.append("temporary or duplicate suffix")
     return issues
+
+
+def _internal_patterns(extra_terms: list[str] | None = None) -> list[tuple[str, str, int]]:
+    patterns = list(INTERNAL_NAME_PATTERNS)
+    for term in extra_terms or []:
+        term = term.strip()
+        if term:
+            patterns.append(
+                (
+                    f"internal term {term}",
+                    rf"(?<![A-Za-z0-9_]){re.escape(term)}(?![A-Za-z0-9_])",
+                    0,
+                )
+            )
+    return patterns
+
+
+def scan_internal_names(
+    text: str, location: str, extra_terms: list[str] | None = None
+) -> list[dict[str, str]]:
+    """Report internal manuscript names in one text unit (report only)."""
+    hits: list[dict[str, str]] = []
+    for label, pattern, flags in _internal_patterns(extra_terms):
+        rx = re.compile(pattern, flags)
+        for match in rx.finditer(text):
+            hits.append({
+                "term": label,
+                "location": location,
+                "match": match.group(0),
+                "snippet": snippet(text, match),
+            })
+            if len(hits) >= 50:
+                return hits
+    return hits
+
 
 AI_RESIDUE: list[tuple[str, str]] = [
     ("as an AI", r"\bas\s+an\s+AI\b"),
@@ -267,10 +314,10 @@ def docx_text_parts(zf: zipfile.ZipFile) -> list[tuple[str, bytes]]:
     return [(name, zf.read(name)) for name in wanted]
 
 
-def check_docx(path: Path) -> dict[str, Any]:
+def check_docx(path: Path, extra_terms: list[str] | None = None) -> dict[str, Any]:
     result: dict[str, Any] = {
         "wording": [], "comments": {}, "revisions": {},
-        "ai_residue": [], "ai": [], "errors": [],
+        "ai_residue": [], "ai": [], "internal_names": [], "errors": [],
     }
     with zipfile.ZipFile(path) as zf:
         names = set(zf.namelist())
@@ -280,6 +327,9 @@ def check_docx(path: Path) -> dict[str, Any]:
             for idx, ptxt in enumerate(paragraph_texts(data), 1):
                 all_text += "\n" + ptxt
                 result["wording"].extend(scan_text(ptxt, f"{part} p{idx}", NON_SUBMISSION_TERMS))
+                result["internal_names"].extend(
+                    scan_internal_names(ptxt, f"{part} p{idx}", extra_terms)
+                )
         # comments parts and body markers
         comment_parts = sorted(
             n for n in names
@@ -345,10 +395,10 @@ def check_docx(path: Path) -> dict[str, Any]:
     return result
 
 
-def check_pdf(path: Path) -> dict[str, Any]:
+def check_pdf(path: Path, extra_terms: list[str] | None = None) -> dict[str, Any]:
     result: dict[str, Any] = {
         "wording": [], "comments": {}, "revisions": {},
-        "ai_residue": [], "ai": [], "errors": [],
+        "ai_residue": [], "ai": [], "internal_names": [], "errors": [],
     }
     try:
         from pypdf import PdfReader
@@ -370,6 +420,9 @@ def check_pdf(path: Path) -> dict[str, Any]:
         for line_no, line in enumerate(text.splitlines(), 1):
             result["wording"].extend(scan_text(line, f"page {pno} L{line_no}", NON_SUBMISSION_TERMS))
             result["ai_residue"].extend(scan_text(line, f"page {pno} L{line_no}", AI_RESIDUE))
+            result["internal_names"].extend(
+                scan_internal_names(line, f"page {pno} L{line_no}", extra_terms)
+            )
         try:
             annots_raw = page.get("/Annots")
             if annots_raw is not None:
@@ -393,10 +446,10 @@ def check_pdf(path: Path) -> dict[str, Any]:
     return result
 
 
-def check_xlsx(path: Path) -> dict[str, Any]:
+def check_xlsx(path: Path, extra_terms: list[str] | None = None) -> dict[str, Any]:
     result: dict[str, Any] = {
         "wording": [], "comments": {}, "revisions": {},
-        "ai_residue": [], "ai": [], "errors": [],
+        "ai_residue": [], "ai": [], "internal_names": [], "errors": [],
     }
     if openpyxl is None:
         result["errors"].append("openpyxl unavailable")
@@ -414,6 +467,9 @@ def check_xlsx(path: Path) -> dict[str, Any]:
                     loc = f"{ws.title}!{cell.coordinate}"
                     result["wording"].extend(scan_text(text, loc, NON_SUBMISSION_TERMS))
                     result["ai_residue"].extend(scan_text(text, loc, AI_RESIDUE))
+                    result["internal_names"].extend(
+                        scan_internal_names(text, loc, extra_terms)
+                    )
     finally:
         wb.close()
     with zipfile.ZipFile(path) as zf:
@@ -450,6 +506,8 @@ def file_pass(kind: str, res: dict[str, Any]) -> bool:
     if res.get("errors"):
         return False
     if res.get("wording"):
+        return False
+    if res.get("internal_names"):
         return False
     if kind == "docx":
         c = res.get("comments", {})
@@ -534,8 +592,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("folder", help="submission package folder")
     ap.add_argument("--include", action="append", default=[], help="glob of upload files to scan (can repeat)")
     ap.add_argument("--exclude", action="append", default=[], help="glob of files to leave out (can repeat)")
+    ap.add_argument(
+        "--internal-terms",
+        default="",
+        help="comma-separated extra internal code terms to flag (case-sensitive)",
+    )
     ap.add_argument("--json", action="store_true", help="print machine-readable JSON")
     args = ap.parse_args(argv)
+    extra_terms = [t.strip() for t in args.internal_terms.split(",") if t.strip()]
 
     folder = Path(args.folder).resolve()
     if not folder.is_dir():
@@ -570,13 +634,16 @@ def main(argv: list[str] | None = None) -> int:
         rel = path.relative_to(folder).as_posix()
         try:
             if path.suffix.lower() == ".docx":
-                res = check_docx(path)
+                res = check_docx(path, extra_terms)
             elif path.suffix.lower() == ".pdf":
-                res = check_pdf(path)
+                res = check_pdf(path, extra_terms)
             else:
-                res = check_xlsx(path)
+                res = check_xlsx(path, extra_terms)
         except Exception as exc:
-            res = {"wording": [], "comments": {}, "revisions": {}, "ai_residue": [], "ai": [], "errors": [str(exc)]}
+            res = {
+                "wording": [], "comments": {}, "revisions": {}, "ai_residue": [],
+                "ai": [], "internal_names": [], "errors": [str(exc)],
+            }
         ok = file_pass("docx" if path.suffix.lower() == ".docx" else "pdf" if path.suffix.lower() == ".pdf" else "xlsx", res)
         rows.append({"file": rel, "kind": kind, "pass": ok, "result": res})
 
@@ -627,14 +694,16 @@ def main(argv: list[str] | None = None) -> int:
         ai_reasons.append("missing AI evidence source: " + ", ".join(missing_required))
     ai_pass = not ai_reasons
     names_pass = all(row["name_pass"] for row in name_rows)
-    overall_pass = ai_pass and names_pass and all(row["pass"] for row in rows)
+    internal_names_pass = all(not row["result"].get("internal_names") for row in rows)
+    overall_pass = ai_pass and names_pass and internal_names_pass and all(row["pass"] for row in rows)
 
     if args.json:
         payload = {
             "folder": str(folder), "files": rows, "excluded": excluded,
             "file_names": name_rows,
             "ai_consistency": ai_summary, "ai_reasons": ai_reasons,
-            "ai_pass": ai_pass, "names_pass": names_pass, "overall_pass": overall_pass,
+            "ai_pass": ai_pass, "names_pass": names_pass,
+            "internal_names_pass": internal_names_pass, "overall_pass": overall_pass,
         }
         print(json.dumps(payload, ensure_ascii=False, indent=2))
         return 0 if overall_pass else 1
@@ -685,6 +754,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"- {row['file']}: PDF metadata " + "; ".join(rev["pdf_metadata"]))
         for hit in res.get("ai_residue", []):
             print(f"- {row['file']}: AI residue `{hit['term']}` @ {hit['location']}: {hit['snippet']}")
+        for hit in res.get("internal_names", []):
+            print(f"- {row['file']}: internal name `{hit['term']}` (`{hit['match']}`) @ {hit['location']}: {hit['snippet']}")
     print()
     print("AI-use consistency:")
     for role in ("manuscript", "cover_letter", "checklist_metadata", "portal_answers"):
@@ -698,6 +769,14 @@ def main(argv: list[str] | None = None) -> int:
     else:
         for row in name_bad:
             print(f"- {row['file']}: " + "; ".join(row["name_issues"]))
+    print("Manuscript internal-name check:")
+    name_hit_rows = [row for row in rows if row["result"].get("internal_names")]
+    if not name_hit_rows:
+        print("- PASS: no internal dataset codes, local paths, file extensions, or internal version/clean tokens in scanned upload text")
+    else:
+        for row in name_hit_rows:
+            for hit in row["result"]["internal_names"]:
+                print(f"- {row['file']}: `{hit['term']}` (`{hit['match']}`) @ {hit['location']}: {hit['snippet']}")
     print(f"OVERALL: {'PASS' if overall_pass else 'FAIL'}")
     return 0 if overall_pass else 1
 
