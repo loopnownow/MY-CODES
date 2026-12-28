@@ -6,6 +6,7 @@
 |---|---|---|
 | `clean-data/` | Excel 清洗主链（tidy 合并/拆分/校验、插补、随访补齐、`_selftest` 夹具） | `setup_cln_only.py`、`tidy_complete.py`；`_selftest/README.md` 说夹具怎么造 |
 | `db-library/` | `_DataBase` 家族库建库 / 归档入库 / 散表归并 / 校验（`<family>\_db\<family>db`，`_share` 归档解入，三层去重 + sha256 台账） | `build_code_db.py`、`merge_tables.py`、`verify_db.py`；契约见 `{SKILLS}\…\db-library` |
+| `db-library/`（`phi`） | 现行子工程工作簿补固定 `phi` 工作单（OOXML 直改；一行一个 `person`；从家族 `_PHI` 镜像身份列；默认 dry-run 只计数/哈希） | `add_phi_sheets.py --root <DataBase> --dry-run`；`--apply` 才写；`--json`/`--report-md` 仅计数与哈希 |
 | `habitat-pipeline/` | Habitat 影像/表型流水线（多序列 + delta 双时点；`modules/` 之外，不与统计引擎合并） | `habitat_core/`、`entry/`、`tools/`、`external/` |
 | `sync/` | 课题侧同步与巡检：`settings.ini` 对齐、多课题批量重跑、smoke | `sync_modules.py`、`batch_rerun_pipelines.py`、`smoke_test.py`、`project-shim/` |
 | `preprocess-imaging/` | 影像预处理（`fmri/` 全 Python rs-fMRI 链、`t1vbm/` CAT12 XML 提取与测试） | `fmri/run_preprocess.py`、`fmri/run_post_analysis.py`、`t1vbm/cat12_xml_extract.py` |
