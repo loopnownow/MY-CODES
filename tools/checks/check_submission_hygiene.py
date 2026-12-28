@@ -10,6 +10,8 @@ The check is read-only. It covers four upload-file checks:
    w:trackRevisions, docProps creator/lastModifiedBy and WPS traces);
 4. AI-use disclosure consistency across manuscript, cover letter,
    checklist/metadata, and portal answers, plus chat-residue terms.
+5. upload file names: leading/trailing/repeated spaces, space before the
+   extension, non-ASCII characters, temporary or duplicate suffixes.
 
 The script prints one PASS/FAIL row per scanned upload file and an overall
 verdict. Optional --include / --exclude globs name the actual upload files;
@@ -59,6 +61,27 @@ NON_SUBMISSION_TERMS: list[tuple[str, str]] = [
     ("internal note", r"internal\s+note"),
     ("do not submit", r"do\s+not\s+submit"),
 ]
+
+# Upload-file name gate. Keep this list aligned with
+# MY-SKILLS/00_orchestrator/workflows/pre-submit-qc.md check 10.
+NAME_DUPLICATE_SUFFIX = re.compile(r"(?i)(\(\d+\)|(?:\b|_)(?:copy|final)(?:\b|_|$)|副本|~\$)")
+
+
+def filename_issues(rel: str) -> list[str]:
+    """Return suspicious file-name patterns for one upload file (report only)."""
+    issues: list[str] = []
+    name = Path(rel).name
+    if name != name.strip():
+        issues.append("leading or trailing whitespace")
+    if re.search(r"\s{2,}", name):
+        issues.append("repeated whitespace")
+    if re.search(r"\s+\.", name):
+        issues.append("space before extension")
+    if any(ord(ch) > 127 for ch in rel):
+        issues.append("non-ASCII characters")
+    if NAME_DUPLICATE_SUFFIX.search(name):
+        issues.append("temporary or duplicate suffix")
+    return issues
 
 AI_RESIDUE: list[tuple[str, str]] = [
     ("as an AI", r"\bas\s+an\s+AI\b"),
@@ -557,6 +580,18 @@ def main(argv: list[str] | None = None) -> int:
         ok = file_pass("docx" if path.suffix.lower() == ".docx" else "pdf" if path.suffix.lower() == ".pdf" else "xlsx", res)
         rows.append({"file": rel, "kind": kind, "pass": ok, "result": res})
 
+    name_rows: list[dict[str, Any]] = []
+    for path in sorted(folder.rglob("*")):
+        if not path.is_file():
+            continue
+        rel = path.relative_to(folder).as_posix()
+        if rel in excluded:
+            continue
+        if args.include and not any(fnmatch.fnmatch(rel, pat) or fnmatch.fnmatch(path.name, pat) for pat in args.include):
+            continue
+        issues = filename_issues(rel)
+        name_rows.append({"file": rel, "name_pass": not issues, "name_issues": issues})
+
     places = collect_ai_places(folder, files, ai_notes)
     available_roles = set()
     for path in files:
@@ -591,13 +626,15 @@ def main(argv: list[str] | None = None) -> int:
     if missing_required:
         ai_reasons.append("missing AI evidence source: " + ", ".join(missing_required))
     ai_pass = not ai_reasons
-    overall_pass = ai_pass and all(row["pass"] for row in rows)
+    names_pass = all(row["name_pass"] for row in name_rows)
+    overall_pass = ai_pass and names_pass and all(row["pass"] for row in rows)
 
     if args.json:
         payload = {
             "folder": str(folder), "files": rows, "excluded": excluded,
+            "file_names": name_rows,
             "ai_consistency": ai_summary, "ai_reasons": ai_reasons,
-            "ai_pass": ai_pass, "overall_pass": overall_pass,
+            "ai_pass": ai_pass, "names_pass": names_pass, "overall_pass": overall_pass,
         }
         print(json.dumps(payload, ensure_ascii=False, indent=2))
         return 0 if overall_pass else 1
@@ -654,6 +691,13 @@ def main(argv: list[str] | None = None) -> int:
         s = ai_summary[role]
         print(f"- {role}: {s['status']}" + (f" tools={s['tools']}" if s.get("tools") else ""))
     print(f"AI consistency: {'PASS' if ai_pass else 'FAIL'}" + (" — " + "; ".join(ai_reasons) if ai_reasons else ""))
+    print("File name check:")
+    name_bad = [row for row in name_rows if not row["name_pass"]]
+    if not name_bad:
+        print("- PASS: no suspicious spaces, temporary/duplicate suffixes, or non-ASCII characters in scanned upload file names")
+    else:
+        for row in name_bad:
+            print(f"- {row['file']}: " + "; ".join(row["name_issues"]))
     print(f"OVERALL: {'PASS' if overall_pass else 'FAIL'}")
     return 0 if overall_pass else 1
 
