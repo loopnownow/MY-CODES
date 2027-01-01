@@ -30,7 +30,7 @@ from common import ledger_write, norm, read_any, sha256
 DEFAULT_DB_ROOT = Path(os.environ.get("DB_ROOT") or r"D:\MyProjects\_DataBase")
 DEL = Path(os.environ.get("DEL_ROOT") or r"D:\MyProjects\.Del")
 DEL_ROOT = DEL / "harvested"      # 仅台账/历史（终弃档）；活工作不得默认落此处
-WORK_ROOT = Path(os.environ.get("DB_RUNTIME") or (DEFAULT_DB_ROOT / "_lab" / "db-runtime"))  # 新批次/活工作默认（保持）
+WORK_ROOT = Path(os.environ.get("DB_RUNTIME") or (DEFAULT_DB_ROOT / ".lab" / "db-runtime"))  # 新批次/活工作默认（保持）
 
 
 def batch_dir(name: str, root: Path | None = None) -> Path:
