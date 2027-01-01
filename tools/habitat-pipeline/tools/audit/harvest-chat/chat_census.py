@@ -26,8 +26,8 @@ from pathlib import Path
 
 ROOT = Path(os.environ.get("ROOT", ""))
 ROUND = r"20261126a-chat-history"
-OUT_CENSUS = Path(r"{doc_root}\harvest\rounds") / ROUND / "evidence" / "CHAT-CENSUS.tsv"
-OUT_LEDGER = Path(r"{doc_root}\harvest\CHAT-LEDGER.tsv")
+OUT_CENSUS = Path(r"{doc_root}\_harvest\rounds") / ROUND / "evidence" / "CHAT-CENSUS.tsv"
+OUT_LEDGER = Path(r"{doc_root}\_harvest\CHAT-LEDGER.tsv")
 
 # 人工判定表（按会话 id）：class / lane / note。class 见 CLASS_VALUES。
 CLASS_OVERRIDE: dict[str, tuple[str, str, str]] = {

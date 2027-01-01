@@ -2,7 +2,7 @@
 
 Scripts that build (a) lab reference-ranges workbook and (b) imaging-scanner
 
-parameter registry under `%GROK_ROOT%\_Library\scanner-registry\` (live xlsx).
+parameter registry under `%GROK_ROOT%\_DataBase\_scanner-registry\` (live xlsx).
 
 
 

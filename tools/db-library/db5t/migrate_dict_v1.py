@@ -1064,10 +1064,10 @@ def main(argv=None) -> int:
                     default=paths.RAW / '_lab' / 'db-runtime' / 'db5t' /
                     'snapshots' / '20261216' / 'dict.db')
     ap.add_argument('--alias-map', type=pathlib.Path,
-                    default=paths.RAW.parent / '_Library' / 'lab-ref-ranges' /
+                    default=paths.RAW / '_lab-ref-ranges' /
                     'alias-map.tsv')
     ap.add_argument('--ref-xlsx', type=pathlib.Path,
-                    default=paths.RAW.parent / '_Library' / 'lab-ref-ranges' /
+                    default=paths.RAW / '_lab-ref-ranges' /
                     'lab-reference-ranges.xlsx')
     args = ap.parse_args(argv)
 
