@@ -6,7 +6,7 @@
 - 归档：只在 <family>/__zip/（层级 ≤2，ethics/thesis 打平为 <slug>__<name>）
 - 档内表格：解出入库，doc.rel_path = <FAM>/__zip[/<类>]/<档名>/<成员>
 - 叶内：只留 目录说明.md（未入库 PHI/模板例外，见 LEAF_EXCEPTIONS）
-- 原件：入 {RAW}/_lab/db-runtime/<batch>/originals/<code>/<family>/<leaf>/
+- 原件：入 {RAW}/.lab/db-runtime/<batch>/originals/<code>/<family>/<leaf>/
 - 台账：kind=table|archive|archive-member，sha256 全记
 
 本模块只提供函数与常量，不写盘（除 open/create 由调用方显式触发）。
@@ -127,7 +127,7 @@ def id_prio(kind):
 
 
 def phi_salt(path=None):
-    """读取 PHI 假名盐（缺省 {RAW}/_lab/db-runtime/db-qc/phi-salt.txt）。"""
+    """读取 PHI 假名盐（缺省 {RAW}/.lab/db-runtime/db-qc/phi-salt.txt）。"""
     p = Path(path) if path else DEFAULT_PHI_SALT
     return p.read_text(encoding="utf-8").strip() if p.is_file() else ""
 

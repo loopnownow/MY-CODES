@@ -40,8 +40,8 @@ SHANGHAI = timezone(timedelta(hours=8))
 NOW = datetime.now(SHANGHAI).strftime("%Y-%m-%d %H:%M:%S CST")
 
 TIERS = {
-    "01": os.path.join(os.environ.get("ODOC_WORD") or r"D:\MyProjects\_DataBase\_lab\doc-word", "05-manuscript", "thesis"),
-    "02": os.path.join(os.environ.get("ODOC_WORD") or r"D:\MyProjects\_DataBase\_lab\doc-word", "05-manuscript", "manuscripts"),
+    "01": os.path.join(os.environ.get("ODOC_WORD") or r"D:\MyProjects\_DataBase\.lab\doc-word", "05-manuscript", "thesis"),
+    "02": os.path.join(os.environ.get("ODOC_WORD") or r"D:\MyProjects\_DataBase\.lab\doc-word", "05-manuscript", "manuscripts"),
 }
 SCRATCH_ROOT = os.environ.get("SCRATCH_ROOT") or os.path.join(tempfile.gettempdir(), "lab-scratch")
 OUT_SCRATCH = os.path.join(SCRATCH_ROOT, "lab-ref-ranges")
