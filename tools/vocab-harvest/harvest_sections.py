@@ -9,7 +9,7 @@ covers it.
 
 Run (PowerShell, Python 3.13.9). Two env vars replace the old lab-drive defaults:
 
-    $env:GLOSSARY_ROOT = "<GROK_ROOT>\_Library\glossary"   # holds banks\paras.jsonl
+    $env:GLOSSARY_ROOT = "<GROK_ROOT>\_DataBase\_glossary"   # holds banks\paras.jsonl
     $env:SKILLS_ROOT   = "<MY-SKILLS>"   # holds 05_manuscript\base\vocab\L1\ban-terms.yaml
     python .\harvest_sections.py
     python .\harvest_sections.py --doc-prefix 05
