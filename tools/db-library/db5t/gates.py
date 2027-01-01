@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """机器门：integrity / FK / CHECK 逐条复验 / PHI 值级对账 / 语义门（§3、§8.4）。
-只读库产物。用法: python gates.py [家族] -> 输出打印 + 摘要写 {RAW}\\_lab\\db-runtime\\gates\\gate.log
+只读库产物。用法: python gates.py [家族] -> 输出打印 + 摘要写 {RAW}\\.lab\\db-runtime\\gates\\gate.log
 （派生物落 db-runtime/gates：库根不建 _work；可用 DB5T_CSV_DIR 覆盖）
 """
 import os
@@ -24,11 +24,11 @@ STAGE = pathlib.Path(os.environ.get('DB5T_ROOT') or B.STAGE)
 
 
 def _csv_out_dir() -> pathlib.Path:
-    """派生物默认落 `{RAW}\\_lab\\db-runtime\\gates\\`（可用 DB5T_CSV_DIR 覆盖）。"""
+    """派生物默认落 `{RAW}\\.lab\\db-runtime\\gates\\`（可用 DB5T_CSV_DIR 覆盖）。"""
     env = os.environ.get('DB5T_CSV_DIR', '').strip()
     if env:
         return pathlib.Path(env)
-    runtime = pathlib.Path(os.environ.get('DB_RUNTIME') or r'D:\MyProjects\_DataBase\_lab\db-runtime')
+    runtime = pathlib.Path(os.environ.get('DB_RUNTIME') or r'D:\MyProjects\_DataBase\.lab\db-runtime')
     return runtime / 'gates'
 
 

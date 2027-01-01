@@ -1061,7 +1061,7 @@ def main(argv=None) -> int:
     ap.add_argument('--db', type=pathlib.Path, default=paths.DICT,
                     help='全局 dict.db（默认 DB5T_DICT / {RAW}\\dict.db）')
     ap.add_argument('--backup', type=pathlib.Path,
-                    default=paths.RAW / '_lab' / 'db-runtime' / 'db5t' /
+                    default=paths.RAW / '.lab' / 'db-runtime' / 'db5t' /
                     'snapshots' / '20261216' / 'dict.db')
     ap.add_argument('--alias-map', type=pathlib.Path,
                     default=paths.RAW / '_lab-ref-ranges' /

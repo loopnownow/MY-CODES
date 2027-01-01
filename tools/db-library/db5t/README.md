@@ -1,7 +1,7 @@
 # db5t —— 五表库（1+N）门禁与审计工具
 
 现行库根优先 `{RAW}`，供后续家族复用。
-**派生物一律落 `{RAW}\_lab\db-runtime\gates\`**（`gate.log` / `orphan_ids_*.csv` / `ref_project_missing.md` / `cutover_blockers.md` / `AUDIT-12.md`）：库根与批次树里不建 `_work`，只留交付物（`<slug>db`、`目录说明.md`、收口的 `map.csv`）。
+**派生物一律落 `{RAW}\.lab\db-runtime\gates\`**（`gate.log` / `orphan_ids_*.csv` / `ref_project_missing.md` / `cutover_blockers.md` / `AUDIT-12.md`）：库根与批次树里不建 `_work`，只留交付物（`<slug>db`、`目录说明.md`、收口的 `map.csv`）。
 **判据只此一份**：不要在批次目录里改副本，改动过 PR，改这里。
 
 ## 内容
@@ -9,7 +9,7 @@
 | 文件 | 作用 |
 |---|---|
 | `paths.py` | 路径解析的唯一入口（`DB5T_BATCH` / `DB5T_ROOT` / `DB5T_RAW` / `DB5T_SCHEMA` / `DB5T_DICT`）；默认库根 `DB5T_ROOT → {RAW} → 批次 stage`，全局 dict 固定 `{RAW}\dict.db` |
-| `gates.py` | 机器门 D35–D99（D95 / D96 / D98 代码已入、**默认 report-only**，`--strict` 或 `DB5T_GATES_STRICT=1` 才判 P1；D87–D94、D97、D99 恒 report-only）+ `--cutover`（换库前待修清单，现算不落盘）；摘要写 `{RAW}\_lab\db-runtime\gates\gate.log` |
+| `gates.py` | 机器门 D35–D99（D95 / D96 / D98 代码已入、**默认 report-only**，`--strict` 或 `DB5T_GATES_STRICT=1` 才判 P1；D87–D94、D97、D99 恒 report-only）+ `--cutover`（换库前待修清单，现算不落盘）；摘要写 `{RAW}\.lab\db-runtime\gates\gate.log` |
 | `mkschema.py` | `schema-v1.md` → `schema.sql`：前两段 ```sql = 家族库/子工程库，7 个模态展开，家族库剔 `dict`，可选第 3 段 = 全局词典库（输出 `-- @section dict`），首行记 `source_sha256`；`--check` 校验过期 |
 | `newdb.py` | 按 `schema.sql` 建空库（家族库 + 子库 + `meta` + `目录说明.md`）；目标已存在就跳过，绝不覆盖 |
 | `mkdict.py` | 旧家族 `dict`（11 列）→ 全局 `{RAW}\dict.db`（21 列；含 v1 cluster/full_name_en/unit_old/conversion/decimals/status），补 `scope='stage'` 骨架行，同键异写出冲突报告 |
@@ -47,7 +47,7 @@ DB5T_ROOT=<库根> python -B gates.py MCI
 DB5T_ROOT=<库根> python -B gates.py MCI --cutover
 
 # 5) 跨家族审计
-python -B audit_families.py          # 只 stage；报告落 {RAW}\_lab\db-runtime\gates\AUDIT-12.md
+python -B audit_families.py          # 只 stage；报告落 {RAW}\.lab\db-runtime\gates\AUDIT-12.md
 python -B audit_families.py --data   # 含已切库的真库
 
 # 6) 写完全库后再刷 sha

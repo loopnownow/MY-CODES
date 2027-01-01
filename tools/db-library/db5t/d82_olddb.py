@@ -26,7 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import d82 as D82  # noqa: E402
 
 ROOT = Path(os.environ.get('DB5T_ROOT') or r'D:\MyProjects\_DataBase')
-WORK = Path(os.environ.get('D82_WORK') or r'D:\MyProjects\_DataBase\_lab\db-runtime\db5t\_work')
+WORK = Path(os.environ.get('D82_WORK') or r'D:\MyProjects\_DataBase\.lab\db-runtime\db5t\_work')
 # 2026-12-04：旧库快照已按主人指示搬出原默认位置（见 .Del 搬迁台账），
 # 且 {DEL} 内不得留写死活路径（MY-RULES zone-del.md 第 25 行），故不再给硬编码缺省值。
 # 认旧库能力改为显式指定：D82_SNAP=<快照目录>；缺省不设即不认旧库，并响亮报错（不静默跳过）。
